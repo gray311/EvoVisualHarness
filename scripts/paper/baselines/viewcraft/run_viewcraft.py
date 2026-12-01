@@ -12,9 +12,10 @@ the evidence checks, the strategy book) from its own BabyVision start (``viewcra
 - at most 12 executor calls per question: 11 observation steps, then the final answer ViewCraft forces when they run
   out. The evidence checks (one call per run, one per question) are evaluation machinery, as our evidence twin is, and
   outside the cap;
-- the search stops at the rollout budget of the comparison (``--rollouts B``): a batch of runs starts only while the
-  run's ledger holds fewer than B units (a unit: one question pass run by the executor at one config, training or gate,
-  the seed's included), so the search ends less than one batch (16 runs) past B. The count is in R/rollouts.json.
+- the search runs at most ``--rounds`` rounds (Table 4: 3, as every method's search). ``--rollouts B`` can cap it at a
+  rollout budget as well: a batch of runs starts only while the run's ledger holds fewer than B units (a unit: one
+  question pass run by the executor at one config, training or gate, the seed's included), so the search ends less
+  than one batch (16 runs) past B. The count is in R/rollouts.json either way.
 The patches (patches/, applied in order at setup): 01 no executor cache (the passes of a question are identical
 requests), 02 a token floor for the optimizer (its caps are fixed at its call sites), 03 the evidence checks under a
 role of their own, 04 a run cut short by the step budget or a malformed action is scored instead of stopping the
@@ -25,7 +26,7 @@ search, 05 the rollout budget, 06 the evidence twin.
     python $V prepare --out T
     python $V export --split paper_heldout --passes 3 --stage S [--twin black|swap]
     # ViewCraft's environment, where no answer or key can be read (G holds the gateway's address and token)
-    $VIEWCRAFT_PY $V train --task T --run R --gateway G --rollouts 1000
+    $VIEWCRAFT_PY $V train --task T --run R --gateway G --rounds 3
     $VIEWCRAFT_PY $V final --run R --gateway G --stage S
     # main environment: the verdicts
     python $V collect --stage S --tag viewcraft_heldout
@@ -126,9 +127,11 @@ def rollouts(run: Path, budget: int) -> dict:
     return count
 
 
-def train(task: Path, run: Path, gateway: Path, budget: int, viewcraft: Path, workers: int, rounds: int | None) -> int:
+def train(task: Path, run: Path, gateway: Path, budget: int | None, viewcraft: Path, workers: int,
+          rounds: int | None) -> int:
     """ViewCraft's search (``scripts/evolve.py``) from its BabyVision start, with its own defaults but for the rounds:
-    enough for the rollout budget to end the search (twice the gate evaluations it pays for)."""
+    ``rounds``, or, with a rollout budget alone, enough for the budget to end the search (twice the gate evaluations it
+    pays for)."""
     import yaml
     run.mkdir(parents=True, exist_ok=True)
     env, url = _gateway(gateway, "viewcraft", run)
@@ -143,7 +146,7 @@ def train(task: Path, run: Path, gateway: Path, budget: int, viewcraft: Path, wo
             "evolution": {"rounds": rounds or 2 * math.ceil(budget / n["gate"]), "train_batch_size": n["train"],
                           "max_submissions_per_round": 4, "max_gate_evaluations_per_round": 2,
                           "gate_question_cap": 0, "test_question_cap": 0, "strategy_book": True,
-                          "viewcraft_visual_fallback": True, "rollout_budget": budget}}
+                          "viewcraft_visual_fallback": True, "rollout_budget": budget or 0}}
     (run / "task.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
     cmd = [sys.executable, str(viewcraft / "scripts" / "evolve.py"), "--task", str(run / "task.yaml"),
            "--config", str(run / "models.yaml"), "--run-id", RUN_ID, "--workers", str(workers)]
@@ -151,8 +154,9 @@ def train(task: Path, run: Path, gateway: Path, budget: int, viewcraft: Path, wo
         return 1
     print("===", " ".join(cmd), flush=True)
     rc = subprocess.call(cmd, env=env)
-    count = rollouts(run, budget)
-    print(f"rollouts: {count['spent']} of {budget}; final skill: {run / RUN_ID / 'arms/viewcraft/snapshots/final'}")
+    count = rollouts(run, budget or 0)
+    print(f"rollouts: {count['spent']} (budget {budget or 'none'}); final skill: "
+          f"{run / RUN_ID / 'arms/viewcraft/snapshots/final'}")
     return rc
 
 
@@ -249,10 +253,11 @@ def main() -> int:
     t.add_argument("--task", type=Path, required=True)
     t.add_argument("--run", type=Path, required=True)
     t.add_argument("--gateway", type=Path, required=True, help="the gateway's directory: addr, token")
-    t.add_argument("--rollouts", type=int, required=True, help="the rollout budget (EVH's measured count)")
+    t.add_argument("--rollouts", type=int, help="a rollout budget as well, or instead")
     t.add_argument("--viewcraft", type=Path, default=VIEWCRAFT, help="the pinned, patched ViewCraft checkout")
     t.add_argument("--workers", type=int, default=16, help="executor runs at a time (a gate evaluation is 16)")
-    t.add_argument("--rounds", type=int, help="the round limit (default: twice the gate evaluations B pays for)")
+    t.add_argument("--rounds", type=int, help="rounds of the search (Table 4: 3); default with --rollouts alone: "
+                   "twice the gate evaluations the budget pays for")
     e = sub.add_parser("export")
     e.add_argument("--split", required=True)
     e.add_argument("--passes", type=int, required=True)
@@ -272,6 +277,8 @@ def main() -> int:
         prepare(a.out.resolve(), a.limit)
         return 0
     if a.cmd == "train":
+        if a.rounds is None and a.rollouts is None:
+            ap.error("give --rounds, --rollouts or both")
         return train(a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.rollouts, a.viewcraft.resolve(),
                      a.workers, a.rounds)
     if a.cmd == "final":

@@ -8,8 +8,9 @@ Evolve and Evaluate - on the footing of the Table 4 protocol:
   answer anywhere: the gateway scores every reply (POST /score, patches/1_gateway_judge.patch);
 - the worker calls the executor, the optimizer and the MemoryAgent the proposer: GPT-5.6 at xhigh through the gateway
   (bv-executor, bv-proposer; the gateway sets the effort and drops sampling parameters); no judge model of its own;
-- the rollout budget B sets the rounds: round 0 evaluates the seed (16 rollouts), each round after it spends 28, so
-  floor((B - 16) / 28) rounds; the search is stopped if the gateway counts more than B executor rollouts all the same;
+- the search runs ``--rounds`` rounds after round 0 (Table 4: 3, as every method's search); a rollout budget B can set
+  or cap them instead: round 0 evaluates the seed (16 rollouts), each round after it spends 28, so at most
+  floor((B - 16) / 28) rounds, and the search is stopped if the gateway counts more than B executor rollouts;
 - at most 12 worker calls per question, the 12th answers with no tools offered (patches/3_call_cap.patch).
 The best round's skills (VisualEvolve's rule: the highest validation accuracy, the earliest round on ties) then answer
 the questions bv_common.export wrote (held-out x 3, selection x 2), with no answer present; collect scores the replies
@@ -21,7 +22,7 @@ and audits the skills for hard-coded answers. Each patch states its reason in it
     python $V export --split paper_heldout --passes 3 --stage S [--twin black|swap]
     # VisualEvolve's environment (.deps/baselines/visualevolve/.venv), where no answer or key can be read; G holds the
     # gateway's addr and token (the gateway serves --score-split paper_selection)
-    $VE_PY $V train --task T --run R --gateway G --rollouts 1000
+    $VE_PY $V train --task T --run R --gateway G --rounds 3
     $VE_PY $V final --run R --gateway G --stage S
     # main environment: the verdicts, the search's record and the audit
     python $V collect --run R --stage S --tag visualevolve_heldout
@@ -187,7 +188,8 @@ def _stop(proc: subprocess.Popen) -> None:
             continue
 
 
-def train(task: Path, run: Path, gateway: Path, rollouts: int, ve: Path, poll: float = 60.0) -> int:
+def train(task: Path, run: Path, gateway: Path, rounds: int | None, rollouts: int | None, ve: Path,
+          poll: float = 60.0) -> int:
     """The search, in a copy of the checkout under R (VisualEvolve writes into its project root): its coordinator
     (run_evolution.py) runs the rounds, the gateway's count of executor rollouts is watched and the search stopped past
     the budget. Recorded in R: budget.json (rollouts planned and spent), integrity.json (the fixed files before and
@@ -195,9 +197,11 @@ def train(task: Path, run: Path, gateway: Path, rollouts: int, ve: Path, poll: f
     code)."""
     execute, validate = (len(json.loads((task / "datasets" / f"{n}.json").read_text())) for n in ("exec", "val"))
     round0, per_round = validate * RUNS, (execute + validate) * RUNS
-    rounds = (rollouts - round0) // per_round
-    if rounds < 1:
-        raise SystemExit(f"{rollouts} rollouts buy no round after round 0 ({round0}, then {per_round} per round)")
+    if rollouts is not None:
+        affordable = (rollouts - round0) // per_round
+        if affordable < 1:
+            raise SystemExit(f"{rollouts} rollouts buy no round after round 0 ({round0}, then {per_round} per round)")
+        rounds = min(rounds or affordable, affordable)
     _patched(ve)
     _undumpable()
     addr, token = _gateway(gateway)
@@ -214,7 +218,8 @@ def train(task: Path, run: Path, gateway: Path, rollouts: int, ve: Path, poll: f
     (run / "budget.json").write_text(json.dumps(record, indent=1))
     env = _env(run / "home") | {KEY: token}
     cmd = [sys.executable, "run_evolution.py", "--config", "configs/default.json", "--workspace-root", str(work)]
-    print(f"=== {' '.join(cmd)}: {rounds} rounds, {record['planned']} of {rollouts} rollouts planned", flush=True)
+    print(f"=== {' '.join(cmd)}: {rounds} rounds, {record['planned']} rollouts planned (budget {rollouts or 'none'})",
+          flush=True)
     proc = subprocess.Popen(cmd, cwd=work, env=env, start_new_session=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     stopped = None
@@ -230,7 +235,7 @@ def train(task: Path, run: Path, gateway: Path, rollouts: int, ve: Path, poll: f
             except (OSError, ValueError, KeyError) as exc:          # a missed reading; the next one counts
                 print(f"gateway stats unavailable: {exc}", flush=True)
                 continue
-            if spent > rollouts:                # the planned rounds fit in the budget: this is a rollout past it
+            if rollouts is not None and spent > rollouts:     # the planned rounds fit in it: a rollout past it
                 stopped = f"stopped: the gateway counted {spent} executor rollouts, past the budget"
                 print(stopped, flush=True)
                 break
@@ -455,7 +460,8 @@ def main() -> int:
     t.add_argument("--task", type=Path, required=True)
     t.add_argument("--run", type=Path, required=True)
     t.add_argument("--gateway", type=Path, required=True, help="the gateway's directory: addr, token")
-    t.add_argument("--rollouts", type=int, required=True, help="the rollout budget (EVH's measured count)")
+    t.add_argument("--rounds", type=int, help="rounds after round 0 (Table 4: 3)")
+    t.add_argument("--rollouts", type=int, help="a rollout budget as well, or instead")
     t.add_argument("--visualevolve", type=Path, default=VE, help="the pinned, patched checkout")
     e = sub.add_parser("export")
     e.add_argument("--split", required=True)
@@ -477,7 +483,10 @@ def main() -> int:
         prepare(a.out.resolve(), a.limit)
         return 0
     if a.cmd == "train":
-        return train(a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.rollouts, a.visualevolve.resolve())
+        if a.rounds is None and a.rollouts is None:
+            ap.error("give --rounds, --rollouts or both")
+        return train(a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.rounds, a.rollouts,
+                     a.visualevolve.resolve())
     if a.cmd == "final":
         return final(a.run.resolve(), a.gateway.resolve(), a.stage.resolve(), a.visualevolve.resolve(), a.parallel)
     if a.cmd == "collect":

@@ -16,6 +16,8 @@ OpenCode) with its base URL set to this gateway, which
 - counts, per tag and model name, the calls that open a conversation (``GET /stats``): a baseline that calls its
   executor under its own alias (``--alias bv-executor=<model>``) has its rollouts counted, so its search can be held to
   the rollout budget of the comparison.
+- answers a chat call the endpoint refuses on content policy (after the client's retries) with an empty reply, which a
+  harness treats as a turn that produced nothing, rather than an error that would stop its run;
 - with ``--cap PREFIX=N``, holds an agent whose loop it cannot change to our runtime's call cap: a tag starting with
   PREFIX is one question's run, its N-th executor call goes out with tools disabled and our runtime's request for the
   answer appended, and a later call is refused.
@@ -493,7 +495,14 @@ def handler(gw: Gateway):
                 try:
                     result["body"] = llm.complete(payload, usage=usage, label=f"gw:{tag}", as_run=role != "judge")
                 except llm.LLMError as exc:
-                    result["error"] = str(exc)
+                    if str(exc).startswith("http 400 (content policy)"):
+                        # the endpoint refused the prompt (after retries): the turn yields nothing - a harness that
+                        # cannot answer, scored as one, not a transport failure that stops its run
+                        result["body"] = {"choices": [{"message": {"role": "assistant", "content": ""},
+                                                       "finish_reason": "content_filter"}], "usage": {}}
+                        result["refused"] = str(exc)[:300]
+                    else:
+                        result["error"] = str(exc)
                 finally:
                     done.set()
 
@@ -544,7 +553,7 @@ def handler(gw: Gateway):
                       status=status, s=round(time.time() - t0, 1), prompt_tokens=u.get("prompt_tokens"),
                       completion_tokens=u.get("completion_tokens"), images=_images(payload.get("messages")),
                       tools=len(payload.get("tools") or []), tool_calls=len(msg.get("tool_calls") or []),
-                      dropped=dropped, error=(result.get("error") or "")[:300] or None)
+                      dropped=dropped, error=(result.get("error") or result.get("refused") or "")[:300] or None)
 
     return Handler
 

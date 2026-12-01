@@ -164,6 +164,10 @@ EXHAUSTED = ("insufficient_quota", "exceeded your current quota", "budget has be
              "exceededbudget", "over budget", "max budget", "credit balance")
 
 
+# how the endpoint words a content-policy refusal of a prompt (retried: the flag is not always repeated)
+POLICY = ("flagged as potentially violating", "content management policy", "content_filter")
+
+
 def api_key() -> str:
     """One key of the pool, rotating (for callers that make their own requests, e.g. the BabyVision judge)."""
     return POOL.next()
@@ -233,7 +237,7 @@ def complete(payload: dict[str, Any], *, timeout: float | None = None, retries: 
             timeout = EFFORT_TIMEOUT
     tag = f"{model.split('/')[-1]}{(' ' + label) if label else ''}"
     last = ""
-    hangs = 0
+    hangs = policy = 0
     for attempt in range(retries + 1):
         wait = min(60.0, 5.0 * 2 ** attempt)
         key = POOL.next()
@@ -274,6 +278,12 @@ def complete(payload: dict[str, Any], *, timeout: float | None = None, retries: 
                 POOL.bench(key, wait, "rate limited")
                 if POOL.available() > 0:
                     wait = 1.0                       # another key is free: retry on it now
+            elif r.status_code == 400 and any(w in r.text.lower() for w in POLICY):
+                # a content-policy flag on an innocuous prompt is not always repeated: retry it, a few times
+                last = f"http 400 (content policy): {r.text[:300]}"
+                policy += 1
+                if policy > 2:
+                    raise LLMError(last)
             elif r.status_code in (400, 404, 422):
                 # a request the endpoint rejects will be rejected again; do not burn retries on it
                 raise LLMError(f"http {r.status_code}: {r.text[:300]}")

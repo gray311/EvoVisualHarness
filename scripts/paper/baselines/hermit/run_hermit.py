@@ -8,8 +8,10 @@ gepa-ai/gepa at the commit hermit pins) on the footing of EvoVisualHarness:
   (task/judge.py) and holds no other question's answer;
 - the executor and the proposer (GEPA's reflection model; Meta-Harness's Codex) are GPT-5.6 at xhigh through the
   gateway, under the aliases bv-executor and bv-proposer;
-- the search stops at the rollout budget of the comparison (``trainer.budget.rollouts``, added by
-  rollout_budget.patch: hermit counts every task execution, its own and its Evolver's);
+- the search runs at most ``--rounds`` rounds (Table 4: 3, as EvoVisualHarness's 3 rounds of 4 proposals): Meta-Harness
+  3 proposal rounds of k = 4 candidates; GEPA, which proposes one candidate per step, 3 epochs over the 14 training
+  questions (5 steps each). ``--rollouts`` can cap it at a rollout budget as well (``trainer.budget.rollouts``, added
+  by rollout_budget.patch: hermit counts every task execution, its own and its Evolver's);
 - Meta-Harness's tools see no image (hermit's adapter tools run on the adapter's files): as hermit has it.
 The final adapter then answers the questions ``bv_common.export`` wrote (held-out x 3, selection x 2) under a judge that
 only keeps the reply (task/judge_record.py); ``collect`` scores the replies outside the run.
@@ -19,7 +21,7 @@ only keeps the reply (task/judge_record.py); ``collect`` scores the replies outs
     python $H prepare --out T
     python $H export --split paper_heldout --passes 3 --stage S
     # hermit's environment, where no answer or key can be read (G holds the gateway's address and token)
-    $HERMIT_PY $H train --method gepa --task T --run R --gateway G --rollouts 1000
+    $HERMIT_PY $H train --method gepa --task T --run R --gateway G --rounds 3
     $HERMIT_PY $H final --task T --run R --gateway G --stage S
     # main environment: the verdicts
     python $H collect --stage S --tag gepa_heldout --method gepa
@@ -108,15 +110,18 @@ def prepare(out: Path, hermit: Path, limit: int | None = None) -> None:
     print(f"task: {len(rows)} rows (train {len(selection)}, search {len(selection) * PASSES}), seeds -> {out}")
 
 
-def config(method: str, task: Path, run: Path, base_url: str, rollouts: int, *, eval_task: Path | None = None) -> dict:
-    """The run's hermit config. Meta-Harness: every step evaluates one candidate on the 28 search rows, so its length
-    follows from the budget (1 + rounds x k candidates); GEPA's steps vary in rollouts, so it runs until the budget."""
+def config(method: str, task: Path, run: Path, base_url: str, rounds: int | None, rollouts: int | None, *,
+           eval_task: Path | None = None) -> dict:
+    """The run's hermit config. Meta-Harness: ``rounds`` proposal rounds of k candidates, each evaluated in a step of its
+    own on the search rows (1 + rounds x k steps); GEPA: ``rounds`` epochs over the training questions. Without
+    ``rounds`` the length follows from the rollout budget: Meta-Harness's from the candidates it pays for, GEPA runs
+    until it."""
     template, seed, _ = METHODS[method]
     where = eval_task or task
     k = 4
     search = int((task / "data" / "search_size").read_text())
-    candidates = max(2, rollouts // search)
-    rounds = math.ceil((candidates - 1) / k)
+    if rounds is None:
+        rounds = math.ceil((max(2, rollouts // search) - 1) / k) if method == "mha" else None
     data = ({"tasks": f"{where}/data/tasks.jsonl", "train": f"{where}/data/splits/test.txt",
              "test": f"{where}/data/splits/test.txt"} if eval_task else
             {"tasks": f"{task}/data/tasks.jsonl", "train": f"{task}/data/splits/train.txt",
@@ -144,7 +149,7 @@ def config(method: str, task: Path, run: Path, base_url: str, rollouts: int, *, 
         "environment": {"read": [f"{where}/agent", f"{where}/images"]},
         "sandbox": {"enforce": "best_effort"},        # no bubblewrap in the job's container, which is the sandbox
         "trainer": {"run_name": f"bv-{method}", "output_dir": f"{run}/runs", "tree_dir": f"{run}/trees/bv-{method}",
-                    "epochs": 1000 if method == "gepa" else 1 + rounds * k,
+                    "epochs": (rounds or 1000) if method == "gepa" else 1 + rounds * k,
                     "budget": {"rollouts": rollouts, "hours": 72}, "call_timeout_min": 180},
         "eval": {"repeats": 1},
     }
@@ -160,11 +165,11 @@ def _hermit(args: list[str], gateway: Path, tag: str) -> int:
     return subprocess.call(cmd, env=env)
 
 
-def train(method: str, task: Path, run: Path, gateway: Path, rollouts: int) -> int:
+def train(method: str, task: Path, run: Path, gateway: Path, rounds: int | None, rollouts: int | None) -> int:
     import yaml
     run.mkdir(parents=True, exist_ok=True)
     base_url = (gateway / "addr").read_text().strip() + f"/t/{method}/v1"
-    (run / "run.yaml").write_text(yaml.safe_dump(config(method, task, run, base_url, rollouts), sort_keys=False))
+    (run / "run.yaml").write_text(yaml.safe_dump(config(method, task, run, base_url, rounds, rollouts), sort_keys=False))
     (run / "method").write_text(method)
     return _hermit(["train", "--config", str(run / "run.yaml")], gateway, method)
 
@@ -179,7 +184,7 @@ def final(task: Path, run: Path, gateway: Path, stage: Path) -> int:
     out = stage / "hermit_task"
     _task_dir(out, rows, {Path(q["image"]).name: stage / q["image"] for q in qs}, {"test": [r["id"] for r in rows]})
     base_url = (gateway / "addr").read_text().strip() + f"/t/{method}-final/v1"
-    cfg = config(method, task, run, base_url, 10 ** 9, eval_task=out)
+    cfg = config(method, task, run, base_url, None, 10 ** 9, eval_task=out)
     (stage / "hermit_eval.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
     rc = _hermit(["eval", "--config", str(stage / "hermit_eval.yaml"), "--adapter", "final"], gateway,
                  f"{method}-final")
@@ -217,7 +222,8 @@ def main() -> int:
     t.add_argument("--task", type=Path, required=True)
     t.add_argument("--run", type=Path, required=True)
     t.add_argument("--gateway", type=Path, required=True, help="the gateway's directory: addr, token")
-    t.add_argument("--rollouts", type=int, required=True, help="the rollout budget (EVH's measured count)")
+    t.add_argument("--rounds", type=int, help="rounds of the search (Table 4: 3)")
+    t.add_argument("--rollouts", type=int, help="a rollout budget as well, or instead")
     e = sub.add_parser("export")
     e.add_argument("--split", required=True)
     e.add_argument("--passes", type=int, required=True)
@@ -236,7 +242,9 @@ def main() -> int:
         prepare(a.out.resolve(), a.hermit.resolve(), a.limit)
         return 0
     if a.cmd == "train":
-        return train(a.method, a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.rollouts)
+        if a.rounds is None and a.rollouts is None:
+            ap.error("give --rounds, --rollouts or both")
+        return train(a.method, a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.rounds, a.rollouts)
     if a.cmd == "final":
         return final(a.task.resolve(), a.run.resolve(), a.gateway.resolve(), a.stage.resolve())
     sys.path.insert(0, str(HERE.parents[1]))                # scripts/paper: bv_common

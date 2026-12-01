@@ -38,6 +38,15 @@ class Upstream:
                 up.seen.append((self.headers.get("Authorization", ""), body))
                 if self.path.endswith(("/responses", "/messages")):
                     return self.native(body)
+                if "flagme" in json.dumps(body["messages"]):
+                    data = json.dumps({"error": {"message": "Invalid prompt: your prompt was flagged as potentially "
+                                                            "violating our usage policy."}}).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if "slow" in json.dumps(body["messages"]):
                     time.sleep(1.5)
                 msg = ({"role": "assistant", "content": None, "tool_calls": [
@@ -194,7 +203,12 @@ class GatewayTest(unittest.TestCase):
                           json={"model": "exec-model", "input": "hi", "reasoning": {"effort": "low", "summary": "auto"}})
         self.assertEqual(r.json()["content"][0]["text"], "OK")
         self.assertEqual(self.up.seen[-1][1]["reasoning"], {"effort": "xhigh", "summary": "auto"})
-        rows = {row["what"]: row for row in map(json.loads, self.log.read_text().splitlines())}   # the last of each
+        rows = {}
+        for _ in range(100):                                # the gateway logs a call after replying
+            rows = {row["what"]: row for row in map(json.loads, self.log.read_text().splitlines())}   # the last of each
+            if {"messages", "responses"} <= rows.keys():
+                break
+            time.sleep(0.1)
         self.assertEqual((rows["messages"]["completion_tokens"], rows["responses"]["completion_tokens"]), (9, 2))
 
     def test_a_token_guards_it_and_nothing_is_scored_by_default(self):
@@ -243,6 +257,15 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200, "an auxiliary model is not the question's executor")
         r = self.post(base, "cc-8", model="bv-executor", messages=[{"role": "user", "content": "q"}])
         self.assertEqual(r.status_code, 200, "another question has its own calls")
+
+    def test_a_content_policy_refusal_is_retried_then_answered_empty(self):
+        base = self.gateway()
+        r = self.post(base, "a", model="exec-model", messages=[{"role": "user", "content": "flagme"}])
+        self.assertEqual(r.status_code, 200, r.text)
+        choice = r.json()["choices"][0]
+        self.assertEqual((choice["message"]["content"], choice["finish_reason"]), ("", "content_filter"))
+        self.assertEqual(len(self.up.seen), 3)
+        self.assertIn("content policy", json.loads(self.log.read_text().splitlines()[-1])["error"])
 
     def test_refusals(self):
         base = self.gateway("--max-calls", "1")

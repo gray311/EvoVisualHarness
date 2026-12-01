@@ -1,9 +1,9 @@
 # Reproducing the paper's BabyVision table (Table 4)
 
-Table 4 reports accuracy on VISTA's 39 Visual Tracking questions of BabyVision: the 14 **selection** questions
-(`paper_selection`, 7 Maze + 7 Connect the lines; the only ones a method may search on; measured with 2 passes) and the
-25 **held-out** questions (`paper_heldout`, 13 + 12; 3 passes). A visual harness is also measured with its views
-replaced (the evidence twin: black views, and another question's views).
+Table 4 reports accuracy on VISTA's 39 Visual Tracking questions of BabyVision, 2 passes each, as VISTA reports them:
+the 14 **selection** questions (`paper_selection`, 7 Maze + 7 Connect the lines; the only ones a method may search on)
+and the 25 **held-out** questions (`paper_heldout`, 13 + 12), shown together and, beside them, the held-out part alone.
+A visual harness is also measured with its views blacked out (the evidence twin).
 
 ## The protocol
 
@@ -13,7 +13,7 @@ replaced (the evidence twin: black views, and another question's views).
 | Calls per question | at most 12 executor calls; the last one has no tools and is asked for the answer |
 | Scoring | BabyVision's `\boxed{}` extraction, exact match, else the official LLM judge (`EVH_JUDGE`); a transport failure is not scored |
 | Search | the 14 selection questions only; a method that needs disjoint training and validation sets uses `paper_selection ∩ dev_feedback` (6) and `paper_selection ∩ dev_gate` (8) |
-| Search budget | the executor rollouts one EvoVisualHarness run made (`babyvision_table4.py budget`), for every optimization baseline; one run each (EvoVisualHarness: two, and their mean) |
+| Search budget | at most 3 rounds of each method's search (EvoVisualHarness: 3 rounds of 4 proposals; Meta-Harness: 3 rounds of 4 candidates; ViewCraft, VisualEvolve: 3 rounds; GEPA: 3 epochs over the 14 training questions); one run each. A rollout budget can be set instead (`--rollouts`; `babyvision_table4.py budget` reads EvoVisualHarness's) |
 | Starting point | each method's own; GEPA and Meta-Harness start from our seed's prompt and runtime (the Base row) |
 
 ## Setup
@@ -69,12 +69,14 @@ $STAGE:$STAGE,$G:$G:ro,$EMPTY:/root \
 |---|---|---|
 | Claude Code, OpenCode | `baselines/agents/run_agents.py` | `export`; `run --agent claude-code\|opencode`; `collect` |
 | PyVision | `baselines/pyvision/run_pyvision.py` | `export [--twin black\|swap]`; `run`; `collect` |
-| GEPA, Meta-Harness | `baselines/hermit/run_hermit.py` | `prepare`; `train --method gepa\|mha --rollouts B`; `export`; `final`; `collect` |
-| ViewCraft | `baselines/viewcraft/run_viewcraft.py` | `prepare`; `train --rollouts B`; `export [--twin]`; `final`; `collect` |
-| VisualEvolve | `baselines/visualevolve/run_visualevolve.py` | `prepare`; `train --rollouts B`; `export [--twin]`; `final`; `collect` |
+| GEPA, Meta-Harness | `baselines/hermit/run_hermit.py` | `prepare`; `train --method gepa\|mha --rounds 3`; `export`; `final`; `collect` |
+| ViewCraft | `baselines/viewcraft/run_viewcraft.py` | `prepare`; `train --rounds 3`; `export [--twin]`; `final`; `collect` |
+| VisualEvolve | `baselines/visualevolve/run_visualevolve.py` | `prepare`; `train --rounds 3`; `export [--twin]`; `final`; `collect` |
 
-Measurements are named `<tag>_selection`, `<tag>_heldout`, `<tag>_heldout_twin_black`, `<tag>_heldout_twin_swap` with
-the tags `claude_code`, `opencode`, `pyvision`, `gepa`, `meta_harness`, `viewcraft`, `visualevolve`.
+Measurements are named `<tag>_selection`, `<tag>_heldout`, `<tag>_selection_twin_black`, `<tag>_heldout_twin_black`
+with the tags `claude_code`, `opencode`, `pyvision`, `gepa`, `meta_harness`, `viewcraft`, `visualevolve`; the table
+reads the first 2 passes of each. A harness measured earlier on all 39 questions enters the table with
+`babyvision_table4.py import NAME ALL.json [BLACK.json]`.
 
 What runs as its authors wrote it, and what we changed:
 
