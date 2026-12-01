@@ -36,8 +36,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = Path(os.environ.get("EVH_ROOT") or HERE.parents[3])
 CAP = 12
-NETWORK = re.compile(r"\b(curl|wget|pip3? install|huggingface|hf_hub|requests\.get|urllib\.request|datasets\.load|"
-                     r"git clone|http[s]?://(?!127\.0\.0\.1))", re.I)
+# a command or call that reaches the internet; matched in a transcript whose base64 runs are blanked first
+NETWORK = re.compile(r"(?<![\w/+.-])(?:curl|wget|pip3? install|huggingface-cli|hf_hub_download|requests\.(?:get|post)|"
+                     r"urllib\.request|load_dataset|git clone|https?://(?!127\.0\.0\.1|localhost)[\w-]+\.[\w.-]*[a-z])"
+                     r"(?![\w+/=])")
+BASE64 = re.compile(r"[A-Za-z0-9+/=]{40,}")
 
 
 def _strip(obj):
@@ -82,7 +85,7 @@ def claude_code(q: dict, work: Path, image: Path, prompt: str, base: str, token:
              for c in (e.get("message") or {}).get("content") or [] if c.get("type") == "text"]
     final = result.get("result") if result.get("subtype") == "success" else (texts[-1] if texts else None)
     return {"final_text": final, "transcript": events, "stderr": p.stderr[-4000:],
-            "extra": {"subtype": result.get("subtype"), "num_turns": result.get("num_turns"), "rc": p.returncode,
+            "extra": {"result": result.get("subtype"), "num_turns": result.get("num_turns"), "rc": p.returncode,
                       "usage": result.get("usage")}}
 
 
@@ -182,7 +185,7 @@ def collect(agent: str, stage: Path, tag: str) -> None:
     for r in rows:
         r["model_calls"] = calls.get((r["seed"], r["extra"].get("attempt")), r.get("model_calls"))
         t = stage / "transcripts" / f"{agent}_{r['seed']}.json"
-        hits = sorted(set(m.group(0) for m in NETWORK.finditer(t.read_text()))) if t.exists() else []
+        hits = sorted(set(m.group(0) for m in NETWORK.finditer(BASE64.sub(" ", t.read_text())))) if t.exists() else []
         r["extra"]["network_audit"] = hits
         if hits:
             flagged.append((r["seed"], hits))

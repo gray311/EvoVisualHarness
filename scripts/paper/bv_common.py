@@ -51,8 +51,8 @@ def score(q: dict, final_text: str | None, *, calls: int = 0, error: str | None 
     from inner.runtime.llm import api_key
     from inner.tasks import babyvision
     t = babyvision.BabyVisionTask(q["task_id"])
-    rec = {"seed": q["seed"], "pass": q["pass"], "task_id": q["task_id"], "subtype": q["subtype"], "task": "babyvision",
-           "final_text": final_text, "model_calls": calls, "crashed": bool(error), "error": error, **(extra or {})}
+    rec = {**(extra or {}), "seed": q["seed"], "pass": q["pass"], "task_id": q["task_id"], "subtype": q["subtype"],
+           "task": "babyvision", "final_text": final_text, "model_calls": calls, "crashed": bool(error), "error": error}
     if error:
         rec["best_score"] = 0.0
         return rec

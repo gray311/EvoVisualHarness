@@ -194,9 +194,8 @@ class GatewayTest(unittest.TestCase):
                           json={"model": "exec-model", "input": "hi", "reasoning": {"effort": "low", "summary": "auto"}})
         self.assertEqual(r.json()["content"][0]["text"], "OK")
         self.assertEqual(self.up.seen[-1][1]["reasoning"], {"effort": "xhigh", "summary": "auto"})
-        rows = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([(row["what"], row["completion_tokens"]) for row in rows[-2:]],
-                         [("messages", 9), ("responses", 2)])
+        rows = {row["what"]: row for row in map(json.loads, self.log.read_text().splitlines())}   # the last of each
+        self.assertEqual((rows["messages"]["completion_tokens"], rows["responses"]["completion_tokens"]), (9, 2))
 
     def test_a_token_guards_it_and_nothing_is_scored_by_default(self):
         tokfile = self.tmp / "token"
