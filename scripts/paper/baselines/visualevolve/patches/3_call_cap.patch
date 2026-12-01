@@ -1,0 +1,82 @@
+VisualEvolve for Table 4: at most 12 executor calls per question, the last one producing the answer.
+Why: the protocol's cap. VisualEvolve's limit (worker_max_steps, set to 12) counted trajectory steps, two per call with
+one tool call, so parallel tool calls ended a run early without an answer, and the last call could still call a tool.
+The limit now counts the worker's model calls: the 12th gets VisualEvolve's own reminder and no tools.
+
+diff --git a/core/memory_hook.py b/core/memory_hook.py
+index 76e296a..e2ec2f3 100644
+--- a/core/memory_hook.py
++++ b/core/memory_hook.py
+@@ -138,37 +138,25 @@ class MemoryHookMiddleware(AgentMiddleware):
+         "Please give your final answer now. Your last assistant message will be judged directly."
+     )
+ 
+-    def _maybe_inject_penultimate_reminder(self, request: Any) -> None:
+-        """If this is the penultimate step, append a HumanMessage reminder to request.messages in-place."""
+-        try:
+-            messages = request.messages
+-            ai_count = sum(1 for m in messages if isinstance(m, AIMessage))
+-            if ai_count == self._max_steps - 1:
+-                messages.append(HumanMessage(content=self._PENULTIMATE_REMINDER))
+-        except Exception:
+-            pass
++    def _capped(self, request: Any) -> Any:
++        """At most ``max_steps`` model calls per conversation: the last one is reminded to answer and offered no tools,
++        so its reply is the answer; a call past it is refused (StepsExceeded)."""
++        calls = sum(1 for m in request.messages if isinstance(m, AIMessage))
++        if calls >= self._max_steps:
++            raise RuntimeError(f"StepsExceeded: {calls} model calls reached the limit {self._max_steps}")
++        if calls < self._max_steps - 1:
++            return request
++        return request.override(messages=[*request.messages, HumanMessage(content=self._PENULTIMATE_REMINDER)], tools=[])
+ 
+     def wrap_model_call(self, request: Any, handler: Callable) -> Any:
+         """Capture AIMessage after each LLM call → record in trajectory."""
+-        step_limit = self._max_steps * 2
+-        if self.trajectory.step >= step_limit:
+-            raise RuntimeError(
+-                f"StepsExceeded: trajectory step {self.trajectory.step} reached limit {step_limit}"
+-            )
+-        self._maybe_inject_penultimate_reminder(request)
+-        response = handler(request)
++        response = handler(self._capped(request))
+         self._record_model_response(response)
+         return response
+ 
+     async def awrap_model_call(self, request: Any, handler: Callable) -> Any:
+         """Async: capture AIMessage after each LLM call → record in trajectory."""
+-        step_limit = self._max_steps * 2
+-        if self.trajectory.step >= step_limit:
+-            raise RuntimeError(
+-                f"StepsExceeded: trajectory step {self.trajectory.step} reached limit {step_limit}"
+-            )
+-        self._maybe_inject_penultimate_reminder(request)
+-        response = await handler(request)
++        response = await handler(self._capped(request))
+         self._record_model_response(response)
+         return response
+ 
+@@ -211,11 +199,6 @@ class MemoryHookMiddleware(AgentMiddleware):
+ 
+         Memory is generated one-shot later in ``record_final_answer``.
+         """
+-        step_limit = self._max_steps * 2
+-        if self.trajectory.step >= step_limit:
+-            raise RuntimeError(
+-                f"StepsExceeded: trajectory step {self.trajectory.step} reached limit {step_limit}"
+-            )
+         tool_name = request.tool_call.get("name", "unknown")
+         tool_args = request.tool_call.get("args", {})
+ 
+@@ -234,11 +217,6 @@ class MemoryHookMiddleware(AgentMiddleware):
+ 
+     async def awrap_tool_call(self, request: Any, handler: Callable) -> Any:
+         """Async version of :meth:`wrap_tool_call`."""
+-        step_limit = self._max_steps * 2
+-        if self.trajectory.step >= step_limit:
+-            raise RuntimeError(
+-                f"StepsExceeded: trajectory step {self.trajectory.step} reached limit {step_limit}"
+-            )
+         tool_name = request.tool_call.get("name", "unknown")
+         tool_args = request.tool_call.get("args", {})
+ 

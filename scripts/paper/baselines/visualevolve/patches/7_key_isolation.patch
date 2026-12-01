@@ -1,0 +1,172 @@
+VisualEvolve for Table 4: the gateway token reaches VisualEvolve's clients, not the code its models write.
+Why: the worker's shell and the optimizer's shell (with its run_python_code) inherited the environment, API key
+included, so model-written code could make calls, or score guesses at /score, outside the search. Now
+- every shell gets the environment without its keys (the rule of skill_validation._invoke);
+- a stage command is the one command that gets the key: run_execute.py / run_evaluate.py runs as its meta-skill
+  gives it, with the current round's --round-id, no chained command and no override of its sample or run counts
+  (which also holds a round to its 28 rollouts);
+- a process that holds the key makes itself non-dumpable as it imports core, so the code it runs cannot read its
+  memory or environment through /proc.
+
+diff --git a/core/__init__.py b/core/__init__.py
+index c7d6650..b7315de 100644
+--- a/core/__init__.py
++++ b/core/__init__.py
+@@ -1 +1,7 @@
+ """Shared utilities for the ZoomEvolve DeepAgents baseline."""
++import ctypes
++
++try:  # PR_SET_DUMPABLE 0: a process that holds the API key keeps its memory and environment from the code it runs
++    ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
++except (OSError, AttributeError):
++    pass
+diff --git a/core/agent_utils.py b/core/agent_utils.py
+index bcff2fe..2e92f63 100644
+--- a/core/agent_utils.py
++++ b/core/agent_utils.py
+@@ -103,6 +103,15 @@ FORBIDDEN_SHELL_PATTERNS: tuple[re.Pattern[str], ...] = (
+     re.compile(r"wget\b[^\n|>]*\|\s*(sh|bash)\b", re.IGNORECASE),
+ )
+ 
++SECRET_ENV = re.compile(r"API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
++
++
++def scrubbed_env() -> dict[str, str]:
++    """The environment of a shell that runs model-written commands: this process's without its keys (the rule of
++    skill_validation._invoke). The agent's own client holds the key in this process; the commands never see it."""
++    return {key: value for key, value in os.environ.items() if not SECRET_ENV.search(key)}
++
++
+ SHELL_WRAPPER_PATTERN = re.compile(r"(^|[;&|]\s*)(sh|bash)\s+-c(\s|$)", re.IGNORECASE)
+ PYTHON_INLINE_PATTERN = re.compile(r"(^|[;&|]\s*)python(3)?\s+(-c|-)\b", re.IGNORECASE)
+ PYTHON_HEREDOC_PATTERN = re.compile(r"(^|[;&|]\s*)python(3)?\s+-\s*<<", re.IGNORECASE)
+@@ -1087,6 +1096,7 @@ class RestrictedWorkspaceShellBackend(_RestrictedWorkspaceAccessMixin, _LargeToo
+         *,
+         timeout: int | None = None,
+         use_default_timeout: bool = True,
++        env: dict[str, str] | None = None,
+     ):
+         from types import SimpleNamespace
+         try:
+@@ -1113,7 +1123,7 @@ class RestrictedWorkspaceShellBackend(_RestrictedWorkspaceAccessMixin, _LargeToo
+                 )
+             result = _execute_local_shell_command(
+                 command=command_to_run,
+-                env=self._env,
++                env=self._env if env is None else env,
+                 cwd=self.cwd,
+                 max_output_bytes=self._max_output_bytes,
+                 timeout=timeout,
+@@ -1212,7 +1222,7 @@ def build_agent(
+         backend = RestrictedWorkspaceShellBackend(
+             root_dir=root_dir,
+             virtual_mode=True,
+-            inherit_env=True,
++            env=scrubbed_env(),
+             timeout=MAX_EXECUTE_TIMEOUT,
+             large_tool_results_dir=large_tool_results_dir,
+             blocked_virtual_paths=blocked_virtual_paths,
+diff --git a/core/worker_agent.py b/core/worker_agent.py
+index c26c63a..29e8fd7 100644
+--- a/core/worker_agent.py
++++ b/core/worker_agent.py
+@@ -15,7 +15,7 @@ from typing import Any
+ from langchain_core.messages import HumanMessage
+ 
+ from core.agent_utils import (ToolImagesAsUserMessage, build_chat_model, call_with_retry, denormalize_shell_output,
+-                               normalize_virtual_shell_command)
++                               normalize_virtual_shell_command, scrubbed_env)
+ from core.message_utils import extract_message_reasoning, extract_message_text, serialize_message
+ from core.token_usage import add_token_usage, empty_token_usage, extract_token_usage
+ 
+@@ -199,7 +199,7 @@ def build_worker_agent(
+     backend = LocalShellBackend(
+         root_dir=project_root,
+         virtual_mode=True,
+-        inherit_env=True,
++        env=scrubbed_env(),
+         timeout=300,
+     )
+ 
+diff --git a/run_evolution.py b/run_evolution.py
+index d35d84f..d92e552 100644
+--- a/run_evolution.py
++++ b/run_evolution.py
+@@ -6,6 +6,7 @@ import importlib.util
+ import json
+ import os
+ import re
++import shlex
+ import shutil
+ import sys
+ import time
+@@ -34,7 +35,7 @@ from core.evolution_evidence import (finalize_evaluation_evidence, restore_lates
+ from core.evolution_log import rebuild_playbook as _rebuild_playbook_from_history
+ 
+ from core.agent_utils import (RestrictedWorkspaceShellBackend, ToolImagesAsUserMessage, build_chat_model,
+-                              invoke_agent_with_messages, normalize_virtual_shell_command)
++                              invoke_agent_with_messages, normalize_virtual_shell_command, scrubbed_env)
+ from deepagents.backends.protocol import ExecuteResponse
+ from core.dataset_selection import ensure_fixed_evaluate_manifest, ensure_fixed_execute_manifest, load_training_rows, resolve_execute_selection_base_seed
+ from core.execute_stage_utils import load_execute_candidate_pool
+@@ -95,6 +96,8 @@ def _extract_full_execute_output(result: Any) -> str:
+ 
+ 
+ STAGE_INDEX = {"execute": 0, "evolve": 1, "evaluate": 2}
++# a shell command that runs a stage script with Python
++_STAGE_RUN = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?python3?(?:\.\d+)?\s+(?:-\S+\s+)*\S*?run_(execute|evaluate)\.py\b")
+ 
+ _INITIAL_SKILLS_DIR = ROOT / "initial_skills"
+ 
+@@ -1697,6 +1700,7 @@ def build_self_evolving_agent(
+     workspace_ro_paths: list[str] | None = None,
+     summarization_log_file: Path | None = None,
+     _current_round_id: list[int] | None = None,
++    api_key_env: str = "DASHSCOPE_API_KEY",
+ ):
+     from langchain.agents import create_agent
+     from deepagents.middleware.filesystem import FilesystemMiddleware
+@@ -1710,7 +1714,7 @@ def build_self_evolving_agent(
+     backend = RestrictedWorkspaceShellBackend(
+         root_dir=workspace_root,
+         virtual_mode=True,
+-        inherit_env=True,
++        env=scrubbed_env(),
+         timeout=7200,
+         large_tool_results_dir=workspace_root / "_cache" / "large_tool_results",
+         blocked_virtual_paths=blocked_virtual_paths,
+@@ -1739,6 +1743,17 @@ def build_self_evolving_agent(
+         return m.group(1) if m else None
+ 
+     def _capped_execute(command: str, timeout: int | None = None, **kwargs: Any):
++        # A stage script runs as its meta-skill gives it, for the current round, and is the one command that gets the
++        # API key: the agent's other commands and run_python_code run without it, and no chained command or override
++        # of the stage's sample or run counts changes what a round spends.
++        stage = _STAGE_RUN.findall(command)
++        if stage:
++            rid = _extract_round_id_from_command(command)
++            if len(stage) > 1 or rid != str(_current_round_id[0]):
++                return ExecuteResponse(output=(
++                    f"[BLOCKED] Run one stage per command, for this round: python workplace/meta-skills/{stage[0]}/"
++                    f"scripts/run_{stage[0]}.py --round-id {_current_round_id[0]}"), exit_code=1)
++            command = f"{shlex.quote(sys.executable)} workplace/meta-skills/{stage[0]}/scripts/run_{stage[0]}.py --round-id {rid}"
+         normalized_command = normalize_virtual_shell_command(command, root_dir=workspace_root)
+         workplace_root = workspace_root / "workplace"
+         history_root = workplace_root / "history"
+@@ -1813,6 +1828,8 @@ def build_self_evolving_agent(
+                 backend._env[STARTING_SNAPSHOT_ENV] = json.dumps({
+                     "round_id": int(rid), "parent_round_id": _starting_rounds.get(rid),
+                 })
++        if stage:
++            execute_kwargs["env"] = {**backend._env, api_key_env: os.environ[api_key_env]}
+         result = original_execute(normalized_command, timeout=execute_timeout, **execute_kwargs)
+         if is_execute_command and not is_evaluate_command and getattr(result, "exit_code", 1) == 0:
+             rid = _extract_round_id_from_command(command)
+@@ -2581,6 +2598,7 @@ def main() -> None:
+         workspace_ro_paths=["workplace/datasets"],
+         summarization_log_file=_summarization_log_file,
+         _current_round_id=_current_round_id,
++        api_key_env=api_key_env,
+     )
+ 
+     write_self_evolving_agent_context_log_header(

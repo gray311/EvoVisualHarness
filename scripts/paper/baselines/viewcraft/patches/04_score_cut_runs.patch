@@ -1,0 +1,27 @@
+ViewCraft c1996d9, patch 04/06: a run cut short by the model's own replies is scored instead of stopping the search.
+Why: when the observation budget runs out, or an action is still malformed after ViewCraft's one reminder, ViewCraft
+forces a final answer (or keeps the unparsable reply) but then raises, marks the unit incomplete and aborts the
+search; with the executor cache on, a resume replays the same failure. Under the 12-call cap that is a capped
+question, which our protocol scores on the answer it has (wrong if none). Transport failures and broken candidate
+expressions still stop the run, as before.
+
+diff --git a/viewcraft/evolution/chain.py b/viewcraft/evolution/chain.py
+index 8b23076..3796a2a 100644
+--- a/viewcraft/evolution/chain.py
++++ b/viewcraft/evolution/chain.py
+@@ -357,7 +357,14 @@ class Chain:
+             s.public, coords, self.executor, self.budget, self.protocol_hash,
+             arm=self.arm, condition="normal", split=split,
+             answer_style=self.spec.answer_style)
+-        if traj.error or not traj.exec_result or not traj.exec_result.passed:
++        # A trajectory the model's own replies cut short (out of observation
++        # steps, or an action still malformed after the one reminder) is
++        # scored on the answer it was forced to give, as a capped question
++        # is, instead of stopping the run
++        cut = (traj.status in ("truncated", "format_error")
++               or traj.error.startswith("no parsable action"))
++        if (traj.error and not cut) or not traj.exec_result \
++                or not traj.exec_result.passed:
+             raise RuntimeError(traj.error or "Execution contract failed")
+         traj.score = self._score(traj, s)
+         # A domain with a MIXED metric must not stamp one blended label on

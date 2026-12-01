@@ -48,9 +48,13 @@ class SystemicFailure(RuntimeError):
     disk stays at the last completed round; rerunning resumes there."""
 
 
+SPENT = Counter()      # executor rollouts this run has made (evidence twins included); kept in state.json
+
+
 def run_rollouts(jobs, parallel):
     """The pool, with a check: when more than half of a batch crashed, nothing about the candidates was measured,
     so the round stops instead of recording crashes as results."""
+    SPENT["rollouts"] += len(jobs)
     recs = _pool_run_rollouts(jobs, parallel)
     crashed = [r for r in recs if r.get("crashed")]
     if recs and len(crashed) > 0.5 * len(recs):
@@ -154,8 +158,10 @@ def evolve(task_name: str, *, out: Path, seed_pkg: Path, rounds: int = 3, propos
     state_path = out / "state.json"
     if state_path.exists():
         state = json.loads(state_path.read_text())
+        SPENT["rollouts"] = state.get("executor_rollouts", 0)
         log(f"resuming from round {state['round']}")
     else:
+        SPENT["rollouts"] = 0
         inc_dir = out / "incumbent_r0"
         shutil.copytree(seed_pkg, inc_dir)
         if incumbent_rollouts:
@@ -177,6 +183,7 @@ def evolve(task_name: str, *, out: Path, seed_pkg: Path, rounds: int = 3, propos
             state["incumbent_feedback"] = rollouts(inc_dir, task, fb_seeds, evals, parallel)
         if family == "qa" and archive_from:
             import_archive(state, [Path(x) for x in archive_from], inc_roll, log)
+        state["executor_rollouts"] = SPENT["rollouts"]
         state_path.write_text(json.dumps(state, indent=1))
     log(f"incumbent mean {state['incumbent_mean']}")
 
@@ -430,6 +437,7 @@ def evolve(task_name: str, *, out: Path, seed_pkg: Path, rounds: int = 3, propos
         state["history"].append(round_rec)
         state["round"] = r
         state["proposer_usage"] = usage.summary()
+        state["executor_rollouts"] = SPENT["rollouts"]
         state_path.write_text(json.dumps(state, indent=1))
     return state
 

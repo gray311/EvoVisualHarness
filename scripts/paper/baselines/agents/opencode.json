@@ -1,0 +1,35 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "evh/bv-executor",
+  "providers": {
+    "evh": {
+      "name": "EvoVisualHarness gateway",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "{env:EVH_GW_URL}",
+        "apiKey": "{env:EVH_GW_TOKEN}",
+        "headerTimeout": 1800000,
+        "chunkTimeout": 1800000
+      },
+      "models": {
+        "bv-executor": {
+          "modelID": "bv-executor",
+          "settings": {"reasoningEffort": "xhigh"},
+          "capabilities": {"tools": true, "input": ["text", "image"], "output": ["text"]},
+          "limit": {"context": 400000, "output": 64000}
+        }
+      }
+    }
+  },
+  "agents": {"build": {"steps": 12}},
+  "compaction": {"auto": false},
+  "permissions": [
+    {"action": "webfetch", "resource": "*", "effect": "deny"},
+    {"action": "websearch", "resource": "*", "effect": "deny"},
+    {"action": "execute", "resource": "*", "effect": "deny"},
+    {"action": "subagent", "resource": "*", "effect": "deny"},
+    {"action": "generate_image", "resource": "*", "effect": "deny"},
+    {"action": "question", "resource": "*", "effect": "deny"},
+    {"action": "skill", "resource": "*", "effect": "deny"}
+  ]
+}

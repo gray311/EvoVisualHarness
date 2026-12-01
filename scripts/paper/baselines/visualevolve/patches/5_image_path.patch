@@ -1,0 +1,27 @@
+VisualEvolve for Table 4 (G4): the worker's prompt names the real file of the question image.
+Why: the prompt says artifacts/original.jpg, but the sandbox holds artifacts/original.<the image's extension>, and 30
+of the 39 questions are PNG.
+
+diff --git a/core/worker_agent.py b/core/worker_agent.py
+index 4a48a6d..c26c63a 100644
+--- a/core/worker_agent.py
++++ b/core/worker_agent.py
+@@ -135,14 +135,13 @@ def build_initial_user_content(
+ ) -> list[dict[str, Any]]:
+     """Build the worker's initial multimodal user message content.
+ 
+-    ``original_image_path`` is accepted for back-compat but is not expanded
+-    into the prompt — the prompt pins the image to ``artifacts/original.jpg``
+-    and the sandbox always arranges the real file at that path.
++    The prompt names ``original_image_path``, the file the sandbox holds:
++    ``artifacts/original.<the image's own extension>`` (a PNG question is
++    ``artifacts/original.png``, not the ``.jpg`` the prompt's text assumes).
+     The same structure is reused for trajectory logging, where the image block
+     is sanitized to an artifact path instead of embedding base64 bytes.
+     """
+-    _ = original_image_path  # accepted for back-compat; not injected.
+-    task_prompt = _WORKER_TASK_PROMPT.strip()
++    task_prompt = _WORKER_TASK_PROMPT.strip().replace("artifacts/original.jpg", original_image_path)
+     text_block = f"{task_prompt}\n\nQuestion: {question}\n" if task_prompt else f"Question: {question}\n"
+ 
+     content: list[dict[str, Any]] = [

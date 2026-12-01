@@ -29,7 +29,7 @@ def run(harness: str | Path, task: str, *, split: Optional[str] = None, passes: 
         rollouts: int = 8, seed0: int = 0, evals: int = 20, parallel: int = 8, blank_visual: bool = False,
         out: Optional[Path] = None) -> dict:
     """Run the rollouts and return the summary (written to ``out`` as JSON when given)."""
-    from inner.runtime.llm import EFFORT, EXECUTOR
+    from inner.runtime.llm import EXECUTOR, effort_for
     from inner.runtime.pool import run_rollouts
     from inner.runtime.runner import load_harness
     from inner.tasks.registry import is_qa, module
@@ -45,7 +45,7 @@ def run(harness: str | Path, task: str, *, split: Optional[str] = None, passes: 
     ok = [r for r in records if not r["crashed"]]
     scores = [r["best_score"] for r in ok]
     summary = {"harness": h.name, "harness_path": str(pkg), "task": task, "split": split,
-               "passes": passes if is_qa(task) else None, "executor": EXECUTOR, "effort": EFFORT,
+               "passes": passes if is_qa(task) else None, "executor": EXECUTOR, "effort": effort_for(EXECUTOR),
                "blank_visual": blank_visual, "evals": evals, "n": len(records), "n_ok": len(ok),
                "mean": st.mean(scores) if scores else None, "std": st.pstdev(scores) if len(scores) > 1 else 0.0,
                "best": max(scores) if scores else None,

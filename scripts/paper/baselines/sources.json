@@ -1,0 +1,134 @@
+{
+ "schema": "evovisualharness-sources/1.0",
+ "note": "The external baselines of the paper's Table 4, pinned. scripts/paper/baselines/setup_baselines.py fetches each into .deps/baselines/ (git-ignored), applies the patches listed (each one's reason is in its header and in scripts/paper/README.md), and builds its Python environment beside it; nothing of them is copied into this tree. The tools (native binaries) go to .deps/baselines/bin/; each archive is checked against its sha256.",
+ "repos": [
+  {
+   "name": "PyVision",
+   "for": "the PyVision row: its prompt, loop, code executor and parsing, driven by baselines/pyvision/run_pyvision.py",
+   "url": "https://github.com/agents-x-project/PyVision.git",
+   "commit": "d08b4502d6183199579cd7c57883f22efd5125c2",
+   "license": "none stated",
+   "dest": "pyvision",
+   "install": [
+    "pydantic==2.10.6",
+    "openai",
+    "anthropic",
+    "pillow",
+    "matplotlib",
+    "numpy",
+    "regex",
+    "scikit-image",
+    "scipy",
+    "scikit-learn",
+    "tqdm",
+    "requests",
+    "python-dateutil"
+   ],
+   "install_note": "requirements.txt minus what the evaluation path never imports (gradio, pebble, timeout-decorator, markdown, pytesseract: gradio alone sends pip into hours of backtracking), plus what it imports but does not list (anthropic, tqdm, python-dateutil)"
+  },
+  {
+   "name": "hermit",
+   "for": "the GEPA and Meta-Harness rows (hermit's GEPA and Meta-Harness Adapter evolvers), driven by baselines/hermit/run_hermit.py",
+   "url": "https://github.com/Infini-AI-Lab/hermit.git",
+   "commit": "84afde7ea480701dd6758b347fd34c6f9682dd77",
+   "license": "Apache-2.0",
+   "dest": "hermit",
+   "patches": [
+    "hermit/rollout_budget.patch"
+   ],
+   "install": [
+    "-e",
+    ".",
+    "--group",
+    "gepa",
+    "requests",
+    "pyyaml",
+    "pillow"
+   ]
+  },
+  {
+   "name": "ViewCraft",
+   "for": "the ViewCraft row, driven by baselines/viewcraft/run_viewcraft.py",
+   "url": "https://github.com/Little-Fridge/ViewCraft.git",
+   "commit": "c1996d9eb75d3f9b92b03e598ac7ee4faded5108",
+   "license": "MIT",
+   "dest": "viewcraft",
+   "patches": [
+    "viewcraft/patches/01_executor_cache.patch",
+    "viewcraft/patches/02_token_floor.patch",
+    "viewcraft/patches/03_verifier_role.patch",
+    "viewcraft/patches/04_score_cut_runs.patch",
+    "viewcraft/patches/05_rollout_budget.patch",
+    "viewcraft/patches/06_evidence_twin.patch"
+   ],
+   "install": [
+    "-r",
+    "requirements.txt"
+   ]
+  },
+  {
+   "name": "VisualEvolve",
+   "for": "the VisualEvolve row, driven by baselines/visualevolve/run_visualevolve.py",
+   "archive": "https://anonymous.4open.science/api/repo/VisualEvolve-6E80/zip",
+   "sha256": "b2f0147dd725bc4a7fcca0bfd000bbb648e9fecbb6993c8a0dee958f507392a9",
+   "license": "none stated",
+   "dest": "visualevolve",
+   "patches": [
+    "visualevolve/patches/1_gateway_judge.patch",
+    "visualevolve/patches/2_errored_samples.patch",
+    "visualevolve/patches/3_call_cap.patch",
+    "visualevolve/patches/4_tool_images.patch",
+    "visualevolve/patches/5_image_path.patch",
+    "visualevolve/patches/6_timeouts.patch",
+    "visualevolve/patches/7_key_isolation.patch"
+   ],
+   "install": [
+    "-r",
+    "requirements-lock.txt",
+    "-r",
+    "requirements-visual.txt"
+   ],
+   "install_note": "its README's setup: the pinned runtime, and the optional visual libraries it says to install before evolution (numpy, OpenCV, matplotlib, EasyOCR, torch 2.5.1 with its CUDA wheels, about 3 GB) for the scripts the optimizer writes; Python 3.11 or 3.12"
+  },
+  {
+   "name": "agent-python",
+   "for": "the python3 that Claude Code's and OpenCode's shells get: the image libraries of PyVision's environment, plus OpenCV",
+   "dest": "agent_python",
+   "install": [
+    "numpy",
+    "pillow",
+    "opencv-python-headless",
+    "scikit-image",
+    "scipy",
+    "matplotlib",
+    "scikit-learn"
+   ]
+  }
+ ],
+ "tools": [
+  {
+   "name": "claude",
+   "for": "the Claude Code row (Anthropic's native binary, as npm ships it)",
+   "url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.330.tgz",
+   "version": "2.1.330",
+   "sha256": "40ff30c5768723958032132065e6fcdd1e2dc3a2b3ff9a0bf36c6620ef1c40ef",
+   "member": "claude"
+  },
+  {
+   "name": "opencode",
+   "for": "the OpenCode row",
+   "url": "https://github.com/sst/opencode/releases/download/v2.4.3/opencode-linux-x64.tar.gz",
+   "version": "2.4.3",
+   "sha256": "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7",
+   "member": "opencode"
+  },
+  {
+   "name": "codex",
+   "for": "Meta-Harness's proposer (hermit's codex agent)",
+   "url": "https://github.com/openai/codex/releases/download/rust-v0.162.0/codex-x86_64-unknown-linux-musl.tar.gz",
+   "version": "0.162.0",
+   "sha256": "8daf67f6261161aa5939d8d42a516032d760406216779d7ce6040f242140ff73",
+   "member": "codex-x86_64-unknown-linux-musl"
+  }
+ ]
+}

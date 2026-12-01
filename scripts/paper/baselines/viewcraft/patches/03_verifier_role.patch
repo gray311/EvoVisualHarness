@@ -1,0 +1,44 @@
+ViewCraft c1996d9, patch 03/06: the evidence checks run under a role of their own (models.verifier) when one is configured.
+Why: ViewCraft makes its requirement extraction and C_ground verification with the executor's client, so they would
+be counted as executor calls. Under their own role (the gateway's bv-verifier, GPT-5.6 as well) the executor's calls
+are its rollouts' calls only; the checks are evaluation machinery, outside the 12-call cap. Without a verifier role
+nothing changes.
+
+diff --git a/viewcraft/evolution/chain.py b/viewcraft/evolution/chain.py
+index 23a2cce..8b23076 100644
+--- a/viewcraft/evolution/chain.py
++++ b/viewcraft/evolution/chain.py
+@@ -164,6 +164,11 @@ class Chain:
+         self.budget = budget
+         self.protocol_hash = protocol_hash
+         self.executor = executor
++        # The evidence checks (requirements, C_ground) run under a role of
++        # their own when one is configured, so that the executor's calls are
++        # its rollouts' calls only
++        self.verifier = (ModelClient("verifier")
++                         if "verifier" in CFG["models"] else executor)
+         self.optimizer = optimizer
+         self.ledger = ledger
+         self.coords = initial
+@@ -365,10 +370,10 @@ class Chain:
+ 
+         if want_grounding:
+             try:
+-                reqs = extract_requirements(s.public, self.executor,
++                reqs = extract_requirements(s.public, self.verifier,
+                                             self.req_cache)
+                 urls = self._sent_urls(traj, s, coords)
+-                traj.grounding = verify_grounding(traj, reqs, self.executor,
++                traj.grounding = verify_grounding(traj, reqs, self.verifier,
+                                                   urls)
+                 traj.notes += f" | reqs={len(reqs)}"
+             except (ModelFormatError, ValueError) as e:
+@@ -854,7 +859,7 @@ class Chain:
+                 continue
+             reqs = {}
+             try:
+-                for r in extract_requirements(s.public, self.executor,
++                for r in extract_requirements(s.public, self.verifier,
+                                               self.req_cache):
+                     reqs[r.req_id] = r.text
+             except (ModelFormatError, ValueError):

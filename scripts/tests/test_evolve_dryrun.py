@@ -23,6 +23,7 @@ class DryRunTest(unittest.TestCase):
     def check(self, task: str):
         state = dryrun_evolve.dry_run(task, self.tmp)
         self.assertEqual(state["round"], 1)
+        self.assertGreater(state["executor_rollouts"], len(state["incumbent_rollouts"]))   # seed + candidates
         archive = state.get("archive", [])
         self.assertGreaterEqual(len(archive), 3)
         for entry in archive:

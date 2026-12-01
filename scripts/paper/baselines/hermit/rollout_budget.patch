@@ -1,0 +1,109 @@
+diff --git a/hermit/defaults.yaml b/hermit/defaults.yaml
+index 6a9a5b6..e020dc4 100644
+--- a/hermit/defaults.yaml
++++ b/hermit/defaults.yaml
+@@ -104,7 +104,7 @@ trainer:
+   allow_early_stop: false
+   resume_mode: auto
+   save_freq: {steps: null, epochs: 1}
+-  budget: {usd: null, tokens: null, hours: null}
++  budget: {usd: null, tokens: null, hours: null, rollouts: null}
+   call_timeout_min: 60
+ eval:
+   repeats: 1
+diff --git a/hermit/settings_check.py b/hermit/settings_check.py
+index 80aa1d4..c74ba09 100644
+--- a/hermit/settings_check.py
++++ b/hermit/settings_check.py
+@@ -148,7 +148,7 @@ def run_check(config: Config, *, probe: bool = True, log=print) -> bool:
+            f"network={d['environment'].get('network')}, judge={d['judge'].get('mode') or 'host'}")
+     # Budgets.
+     b = d["trainer"]["budget"]
+-    report("budgets", [] if any(b.get(k) for k in ("usd", "tokens", "hours")) else ["no hard budget is set"],
++    report("budgets", [] if any(b.get(k) for k in ("usd", "tokens", "hours", "rollouts")) else ["no hard budget is set"],
+            f"hard {b}, {d['trainer']['epochs']} epoch(s)")
+     # Probe: one training task through the agent and the judge, without an adapter.
+     if probe and data is not None and pipeline is not None and data.splits["train"]:
+diff --git a/hermit/trainer/budget.py b/hermit/trainer/budget.py
+index eef71a7..fcfb895 100644
+--- a/hermit/trainer/budget.py
++++ b/hermit/trainer/budget.py
+@@ -1,4 +1,4 @@
+-"""Hard budgets (usd, tokens, hours), observed wherever spending is visible; thread-safe."""
++"""Hard budgets (usd, tokens, hours, rollouts), observed wherever spending is visible; thread-safe."""
+ from __future__ import annotations
+ 
+ from dataclasses import asdict
+@@ -14,9 +14,10 @@ class BudgetExceeded(RuntimeError):
+ 
+ class Budget:
+     def __init__(self, usd: float | None = None, tokens: int | None = None, hours: float | None = None,
+-                 spent: dict | None = None):
+-        self.limits = {"usd": usd, "tokens": tokens, "hours": hours}
++                 rollouts: int | None = None, spent: dict | None = None):
++        self.limits = {"usd": usd, "tokens": tokens, "hours": hours, "rollouts": rollouts}
+         spent = spent or {}
++        self.rollouts = int(spent.get("rollouts", 0))          # task executions, the Trainer's and run_agent's
+         self._lock = threading.Lock()
+         self.usd = {"rollout": 0.0, "evolver": 0.0, **spent.get("usd", {})}
+         self.tokens = {"rollout": 0, "evolver": 0, **spent.get("tokens", {})}
+@@ -47,6 +48,8 @@ class Budget:
+                 return f"usd budget {l['usd']} reached ({sum(self.usd.values()):.4f})"
+             if l["tokens"] is not None and sum(self.tokens.values()) >= l["tokens"]:
+                 return f"token budget {l['tokens']} reached"
++            if l["rollouts"] is not None and self.rollouts >= l["rollouts"]:
++                return f"rollout budget {l['rollouts']} reached"
+         if l["hours"] is not None and self.seconds() >= l["hours"] * 3600:
+             return f"time budget {l['hours']} h reached"
+         return None
+@@ -60,9 +63,10 @@ class Budget:
+         l = self.limits
+         return {"usd": None if l["usd"] is None else round(l["usd"] - sum(self.usd.values()), 4),
+                 "tokens": None if l["tokens"] is None else l["tokens"] - sum(self.tokens.values()),
+-                "hours": None if l["hours"] is None else round(l["hours"] - self.seconds() / 3600, 4)}
++                "hours": None if l["hours"] is None else round(l["hours"] - self.seconds() / 3600, 4),
++                "rollouts": None if l["rollouts"] is None else l["rollouts"] - self.rollouts}
+ 
+     def snapshot(self) -> dict:
+         with self._lock:
+             return {"usd": dict(self.usd), "tokens": dict(self.tokens), "unknown_cost_calls": self.unknown_cost_calls,
+-                    "seconds": round(self.seconds(), 1)}
++                    "seconds": round(self.seconds(), 1), "rollouts": self.rollouts}
+diff --git a/hermit/trainer/rollout.py b/hermit/trainer/rollout.py
+index 54692c1..a2a76a3 100644
+--- a/hermit/trainer/rollout.py
++++ b/hermit/trainer/rollout.py
+@@ -367,8 +367,9 @@ def run_tasks(tasks: list[Task | dict], adapter: Path | None, pipeline, judge, *
+             raise
+         if budget is not None:
+             budget.add(part, usd=record["cost_usd"] or 0.0, tokens=record["tokens"] or 0)
+-            if record["cost_usd"] is None:
+-                with budget._lock:
++            with budget._lock:
++                budget.rollouts += 1
++                if record["cost_usd"] is None:
+                     budget.unknown_cost_calls += 1
+             if budget.exceeded():
+                 stop.set()
+diff --git a/hermit/trainer/trainer.py b/hermit/trainer/trainer.py
+index 869c2c7..b296dcc 100644
+--- a/hermit/trainer/trainer.py
++++ b/hermit/trainer/trainer.py
+@@ -219,7 +219,7 @@ class Trainer:
+         self.spec = find(d["evolver"]["name"], config.base)
+         self.evolver, self.params = instantiate(self.spec, d["evolver"]["params"],
+                                                 backends=registry(d.get("backends")), default_model=d.get("model"))
+-        self.budget = Budget(**{k: d["trainer"]["budget"].get(k) for k in ("usd", "tokens", "hours")})
++        self.budget = Budget(**{k: d["trainer"]["budget"].get(k) for k in ("usd", "tokens", "hours", "rollouts")})
+         if isinstance(d.get("llm"), dict) and d["llm"].get("cli"):     # a model only a CLI reaches
+             from hermit.agent.base.endpoint import cli_model
+             try:
+@@ -469,7 +469,7 @@ class Trainer:
+             if int(record_dir.name.split("_")[1]) > last["step"]:
+                 shutil.rmtree(record_dir)
+         spent = last.get("budget_after") or {}
+-        self.budget = Budget(**{k: self.config["trainer"]["budget"].get(k) for k in ("usd", "tokens", "hours")},
++        self.budget = Budget(**{k: self.config["trainer"]["budget"].get(k) for k in ("usd", "tokens", "hours", "rollouts")},
+                              spent=spent)
+ 
+     def _context(self) -> Context:

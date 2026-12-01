@@ -1,0 +1,115 @@
+VisualEvolve for Table 4 (G3): an image a tool returns reaches the model in a user message.
+Why: read_file on an image returns it inside a role=tool message, and Chat Completions takes images in user messages
+only. A middleware rewrites each request as it is sent: the tool message keeps a note, its images follow in a user
+message after that turn's tool messages (our runtime's transport). For the worker, the optimizer and the MemoryAgent,
+whether or not the endpoint would accept the original.
+
+diff --git a/core/agent_utils.py b/core/agent_utils.py
+index ec896a3..bcff2fe 100644
+--- a/core/agent_utils.py
++++ b/core/agent_utils.py
+@@ -16,6 +16,8 @@ from deepagents import create_deep_agent
+ from deepagents.backends import FilesystemBackend, LocalShellBackend
+ from deepagents.backends.protocol import EditResult, ExecuteResponse, WriteResult
+ from dotenv import load_dotenv
++from langchain.agents.middleware import AgentMiddleware
++from langchain_core.messages import HumanMessage, ToolMessage
+ from langchain_openai import ChatOpenAI
+ 
+ from core.model_thinking import adjust_api_kwargs_for_thinking, build_thinking_request_kwargs
+@@ -1153,6 +1155,43 @@ def resolve_model(model: str | None = None) -> str:
+     return resolved
+ 
+ 
++def _is_image_block(block: Any) -> bool:
++    return isinstance(block, dict) and block.get("type") in ("image", "image_url", "input_image")
++
++
++class ToolImagesAsUserMessage(AgentMiddleware):
++    """Chat Completions takes images in user messages only, so in the request sent to the model an image a tool
++    returned (read_file on an image) is replaced in its tool message by a note and shown in a user message after that
++    turn's tool messages. The agent's state keeps the tool message as it was."""
++
++    @staticmethod
++    def _rewrite(request: Any) -> Any:
++        out: list[Any] = []
++        shown: list[Any] = []
++        for message in request.messages:
++            if shown and not isinstance(message, ToolMessage):
++                out.append(HumanMessage(content=shown))
++                shown = []
++            content = message.content if isinstance(message, ToolMessage) else None
++            images = [block for block in content if _is_image_block(block)] if isinstance(content, list) else []
++            if not images:
++                out.append(message)
++                continue
++            source = message.additional_kwargs.get("read_file_path") or message.name or "the tool"
++            note = {"type": "text", "text": f"[{len(images)} image(s): shown in the next user message]"}
++            out.append(message.model_copy(update={"content": [b for b in content if not _is_image_block(b)] + [note]}))
++            shown += [{"type": "text", "text": f"Image(s) returned for {source}:"}, *images]
++        if shown:
++            out.append(HumanMessage(content=shown))
++        return request.override(messages=out) if len(out) > len(request.messages) else request
++
++    def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
++        return handler(self._rewrite(request))
++
++    async def awrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
++        return await handler(self._rewrite(request))
++
++
+ def build_agent(
+     *,
+     model: str | Any | None,
+@@ -1198,6 +1237,7 @@ def build_agent(
+         system_prompt=system_prompt,
+         skills=skills,
+         backend=backend,
++        middleware=[ToolImagesAsUserMessage()],
+         debug=debug,
+         name=name,
+     )
+diff --git a/core/worker_agent.py b/core/worker_agent.py
+index 2d154c4..4a48a6d 100644
+--- a/core/worker_agent.py
++++ b/core/worker_agent.py
+@@ -14,7 +14,8 @@ from typing import Any
+ 
+ from langchain_core.messages import HumanMessage
+ 
+-from core.agent_utils import build_chat_model, call_with_retry, denormalize_shell_output, normalize_virtual_shell_command
++from core.agent_utils import (ToolImagesAsUserMessage, build_chat_model, call_with_retry, denormalize_shell_output,
++                               normalize_virtual_shell_command)
+ from core.message_utils import extract_message_reasoning, extract_message_text, serialize_message
+ from core.token_usage import add_token_usage, empty_token_usage, extract_token_usage
+ 
+@@ -265,6 +266,7 @@ def build_worker_agent(
+     ]
+     if extra_middleware:
+         middleware.extend(extra_middleware)
++    middleware.append(ToolImagesAsUserMessage())  # innermost: it rewrites the request as it is sent
+ 
+     agent = create_agent(
+         model,
+diff --git a/run_evolution.py b/run_evolution.py
+index 8aad102..47d97d6 100644
+--- a/run_evolution.py
++++ b/run_evolution.py
+@@ -33,7 +33,8 @@ from core.evolution_evidence import (finalize_evaluation_evidence, restore_lates
+                                      identify_starting_snapshot, STARTING_SNAPSHOT_ENV)
+ from core.evolution_log import rebuild_playbook as _rebuild_playbook_from_history
+ 
+-from core.agent_utils import RestrictedWorkspaceShellBackend, build_chat_model, invoke_agent_with_messages, normalize_virtual_shell_command
++from core.agent_utils import (RestrictedWorkspaceShellBackend, ToolImagesAsUserMessage, build_chat_model,
++                              invoke_agent_with_messages, normalize_virtual_shell_command)
+ from deepagents.backends.protocol import ExecuteResponse
+ from core.dataset_selection import ensure_fixed_evaluate_manifest, ensure_fixed_execute_manifest, load_training_rows, resolve_execute_selection_base_seed
+ from core.execute_stage_utils import load_execute_candidate_pool
+@@ -1913,6 +1914,7 @@ def build_self_evolving_agent(
+         FilesystemMiddleware(backend=backend),
+         summ_mw,
+         PatchToolCallsMiddleware(),
++        ToolImagesAsUserMessage(),
+     ]
+ 
+     combined_prompt = _get_runtime_deep_agent_base_prompt()

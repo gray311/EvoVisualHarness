@@ -1,0 +1,65 @@
+ViewCraft c1996d9, patch 05/06: the search stops at a rollout budget (evolution.rollout_budget).
+Why: Table 4 gives every optimization method the executor rollouts one EvoVisualHarness run used. A rollout is a
+unit of ViewCraft's ledger: one question pass run by the executor at one config, training or gate, the seed's gate
+included. A batch (a training batch, a candidate's or a projection's gate evaluation) starts only while the ledger
+holds fewer units than the budget, so a search ends less than one batch past it; the count is written to
+<run>/metrics/rollouts.json at every check and at the end. Without a budget nothing changes.
+
+diff --git a/viewcraft/evolution/chain.py b/viewcraft/evolution/chain.py
+index 3796a2a..24e4f0f 100644
+--- a/viewcraft/evolution/chain.py
++++ b/viewcraft/evolution/chain.py
+@@ -1297,6 +1297,19 @@ class Chain:
+                 out.append(sel)
+         return out
+ 
++    def _budget_spent(self) -> bool:
++        """The rollout budget (`evolution.rollout_budget`). Each unit in this
++        run's ledger is one executor run of one question at one config,
++        train or gate, the initial gate's included; the count goes to
++        metrics/rollouts.json. A batch starts only while the count is below
++        the budget, so a run ends less than one batch past it."""
++        spent = sum(self.ledger.counts().values())
++        budget = int(CFG["evolution"].get("rollout_budget") or 0)
++        (self.run_dir / "metrics").mkdir(exist_ok=True)
++        (self.run_dir / "metrics" / "rollouts.json").write_text(
++            json.dumps({"spent": spent, "budget": budget}))
++        return bool(budget) and spent >= budget
++
+     def run(self) -> dict:
+         want_ground = self.arm not in GROUNDING_BLIND_ARMS
+         plan = self.batches()
+@@ -1318,6 +1331,8 @@ class Chain:
+                 # already executed and recorded in a previous process; its
+                 # decision is on disk and must not be re-litigated
+                 continue
++            if self._budget_spent():
++                break
+             t0 = time.monotonic()
+             batch = plan[r]
+             train_pairs = self._run_set(batch, self.coords, "train",
+@@ -1500,6 +1515,8 @@ class Chain:
+                     [h.to_dict() for h in self.history], indent=2, default=str))
+                 continue
+ 
++            if self._budget_spent():
++                break
+             gate_evaluations += 1
+             cand_gate_pairs = self._run_set(self.gate, cand.coords, "gate",
+                                             want_ground)
+@@ -1528,6 +1545,7 @@ class Chain:
+             # _visual_projection_fallback.
+             if (len(allowed_coordinates(self.arm)) == 3
+                     and CFG["evolution"].get("viewcraft_visual_fallback", True)
++                    and not self._budget_spent()
+                     and projection_eligible(
+                         dec, submissions, submission_limit,
+                         gate_evaluations, gate_limit)):
+@@ -1593,6 +1611,7 @@ class Chain:
+             (self.arm_dir / "history.json").write_text(json.dumps(
+                 [h.to_dict() for h in self.history], indent=2, default=str))
+ 
++        self._budget_spent()                             # the final count
+         final = self.arm_dir / "snapshots" / "final"
+         self.coords.write_snapshot(final)
+         return {

@@ -1,0 +1,114 @@
+ViewCraft c1996d9, patch 06/06: the evidence twin (render.TWIN, set by run_viewcraft.py final under export --twin).
+Why: Table 4's 'Views blanked' row. Under twin 'black' every view ViewCraft renders of the question - zoom crops,
+pixel transforms, layouts, composed sheets, note canvases - is cut from a black image of the question's size and is
+shown black; under 'swap' it is cut from the other question's image and shown as it comes. The question's own whole
+view (the task: the overview, also where ViewCraft redraws it with notes or boxes, or re-attaches it) is shown as the
+real image throughout, so marks drawn on it are not shown. With TWIN empty nothing changes.
+
+diff --git a/viewcraft/runtime.py b/viewcraft/runtime.py
+index 6c04a14..3a0f775 100644
+--- a/viewcraft/runtime.py
++++ b/viewcraft/runtime.py
+@@ -23,7 +23,7 @@ from .views.config import Coordinates, clamp_region
+ from .views.operators import OperatorRejected
+ from .views.render import (RenderedView, apply_context_ops, apply_view_ops,
+                            render_crop, render_full,
+-                           render_overview_with_boxes)
++                           render_overview_with_boxes, shown)
+ from .views.zoomgate import eval_zoom_gate, zoom_facts
+ 
+ # A reasoning executor spends its completion allowance on hidden reasoning
+@@ -924,7 +924,7 @@ def self_answer(item: PublicItem, coords: Coordinates, client: ModelClient,
+     messages = []
+     if coords.theta.text.strip():
+         messages.append(system_message(coords.theta.text))
+-    messages.append(user_message(prompt, [v.data_url for v in visible]))
++    messages.append(user_message(prompt, [shown(v) for v in visible]))
+     try:
+         resp = client.call(messages, max_tokens=max_tok)
+     except (ModelFormatError, ModelUnavailable):
+@@ -1096,7 +1096,7 @@ def run_static_item(item: PublicItem, coords: Coordinates,
+         visible = select_visible(history, coords, max_imgs)
+         visible = _with_context_ops(visible, coords, item, len(media_list),
+                                      max_imgs=max_imgs)
+-        urls = [v.data_url for v in visible]
++        urls = [shown(v) for v in visible]
+         for v in visible:
+             v.record.actually_sent = True
+             if v.record not in traj.views:
+diff --git a/viewcraft/views/render.py b/viewcraft/views/render.py
+index 4894bf6..720fb2c 100644
+--- a/viewcraft/views/render.py
++++ b/viewcraft/views/render.py
+@@ -60,12 +60,52 @@ def _fit(img: Image.Image, long_edge_px: int,
+     return img.resize(new, RESAMPLE), scale, scale > 1.0
+ 
+ 
++# The evidence twin, set by a driver: question image path -> "black", or the
++# path of another image. Every view of that question is cut from a black
++# image of its size, or from that image; the model is shown the real image
++# for the question's own overview (the task, never changed) and, under
++# "black", a black image for every other view.
++TWIN: dict[str, str] = {}
++QUESTION_VIEWS = ("phi.overview", "action.view", "psi.annotated_overview")
++
++
++def _open(source_path: str | Path) -> Image.Image:
++    """The image views are cut from: the source, or its twin."""
++    twin = TWIN.get(str(source_path))
++    if not twin:
++        return Image.open(source_path)
++    size = source_size(source_path)
++    if twin == "black":
++        return Image.new("RGB", size)
++    with Image.open(twin) as im:
++        return im.convert("RGB").resize(size)
++
++
++def shown(view: RenderedView) -> str:
++    """The data URL the model is shown for a view: the view itself; under
++    the twin, the real image for a whole view of the question, and under
++    "black" a black image for any other view."""
++    source = (view.record.source_media_id or "").split(",")[0]
++    twin = TWIN.get(source)
++    if not twin:
++        return view.data_url
++    size = (view.record.out_w, view.record.out_h)
++    if view.record.created_by.split("|")[0] in QUESTION_VIEWS:
++        with Image.open(source) as im:
++            img = im.convert("RGB").resize(size, RESAMPLE)
++    elif twin == "black":
++        img = Image.new("RGB", size)
++    else:
++        return view.data_url
++    return RenderedView(view.record, _encode(img)).data_url
++
++
+ def render_full(source_path: str | Path, media_id: str, long_edge_px: int,
+                 created_by: str = "phi.full",
+                 page_index: int | None = None,
+                 seconds: float | None = None) -> RenderedView:
+     """Whole image downscaled to the budget — the ordinary baseline view."""
+-    with Image.open(source_path) as im:
++    with _open(source_path) as im:
+         im.load()
+         src_w, src_h = im.size
+         out, scale, up = _fit(im, long_edge_px)
+@@ -95,7 +135,7 @@ def render_crop(source_path: str | Path, media_id: str, region: Region,
+     real pixels rather than interpolated ones.
+     """
+     box = region.expand(margin) if margin else region
+-    with Image.open(source_path) as im:
++    with _open(source_path) as im:
+         im.load()
+         src_w, src_h = im.size
+         px = box.to_pixels(src_w, src_h)
+@@ -151,7 +191,7 @@ def render_overview_with_boxes(source_path: str | Path, media_id: str,
+     This is the layout device that keeps a crop's spatial context: the model
+     can see WHERE the detail views came from, which a bare crop destroys.
+     """
+-    with Image.open(source_path) as im:
++    with _open(source_path) as im:
+         im.load()
+         src_w, src_h = im.size
+         out, scale, up = _fit(im.convert("RGB"), long_edge_px)

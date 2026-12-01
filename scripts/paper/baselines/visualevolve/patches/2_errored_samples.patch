@@ -1,0 +1,46 @@
+VisualEvolve for Table 4: a validation sample whose every run failed counts as wrong.
+Why: run_evaluate.py dropped such a sample from the accuracy's denominator, so a candidate that fails on a question
+scored as if the question were not there. The validation skill profile (skill_performance.py) counts it the same way,
+since finalize_evaluation_evidence checks that the two agree. A sample with some valid runs keeps VisualEvolve's mean
+over them.
+
+diff --git a/core/skill_performance.py b/core/skill_performance.py
+index 7b444b0..29984a4 100644
+--- a/core/skill_performance.py
++++ b/core/skill_performance.py
+@@ -283,9 +283,8 @@ def _load_round_snapshot(project_root: Path, round_id: int) -> RoundSnapshot | N
+     for sample_id, runs in runs_by_sample.items():
+         source = str(runs[0].get("source", ""))
+         valid_runs = [run for run in runs if not str(run.get("error", "")).strip()]
+-        if not valid_runs:
+-            continue
+-        accuracy = sum(float(run.get("correct", 0.0)) for run in valid_runs) / len(valid_runs)
++        # a sample whose every run failed counts as wrong, as in test_metrics.json (run_evaluate.py)
++        accuracy = sum(float(run.get("correct", 0.0)) for run in valid_runs) / len(valid_runs) if valid_runs else 0.0
+         error_runs = sum(1 for run in runs if str(run.get("error", "")).strip())
+         skills: set[str] = set()
+         duplicate_tool_calls = 0
+@@ -429,5 +428,5 @@ def render_report(project_root: Path, round_id: int, parent_round_id: int | None
+             lines.append(f"| (no nonempty skill-associated subset) | R{a} -> R{b} | — | 0 |")
+         for row in sorted(rows, key=lambda x: (-abs(x['sps']), x['skill'])):
+             lines.append(f"| {row['skill']} | R{a} -> R{b} | {row['sps']:+.3f} | {row['active_total']} |")
+-    lines += ["", "Pairs use only samples with valid evaluation results in both snapshots; errored runs are excluded consistently with test_metrics.json.", ""]
++    lines += ["", "Pairs use the samples evaluated in both snapshots; errored runs are excluded and a sample whose every run errored counts as wrong, consistently with test_metrics.json.", ""]
+     return "\n".join(lines)
+diff --git a/workplace/meta-skills/evaluate/scripts/run_evaluate.py b/workplace/meta-skills/evaluate/scripts/run_evaluate.py
+index 13715e2..22353fd 100644
+--- a/workplace/meta-skills/evaluate/scripts/run_evaluate.py
++++ b/workplace/meta-skills/evaluate/scripts/run_evaluate.py
+@@ -305,9 +305,11 @@ def main() -> None:
+         source = str(runs[0].get("data_source", ""))
+ 
+         valid_runs = [r for r in runs if not str(r.get("error", "")).strip()]
+-        if not valid_runs:
++        if not valid_runs:  # every run failed: the sample stays in the denominator, as wrong
+             n_error += 1
+             per_source_counts[source]["error"] += 1
++            total += 1
++            per_source_counts[source]["total"] += 1
+             continue
+ 
+         run_verdicts = [bool(r.get("correct", False)) for r in valid_runs]

@@ -1,0 +1,123 @@
+VisualEvolve for Table 4: the judge is the gateway.
+Why: no answer may be where the run, or the code its models write, can read it, and a reply is scored by the rule of
+our runtime (BabyVision's \boxed{} extraction, exact match, else the official LLM judge). apply_llm_judgments_to_results,
+which judges every Execute and Evaluate run, posts the worker's whole final message to the gateway's /score (config
+score_url) instead of calling its own LLM judge with the answer: the whole message, not VisualEvolve's last-paragraph
+prediction, since BabyVision reads the last \boxed{} of the reply.
+
+diff --git a/core/execute_stage_utils.py b/core/execute_stage_utils.py
+index dbc30d8..a1febaa 100644
+--- a/core/execute_stage_utils.py
++++ b/core/execute_stage_utils.py
+@@ -8,6 +8,8 @@ from __future__ import annotations
+ import argparse
+ import json
+ import os
++import time
++import urllib.request
+ from collections import defaultdict
+ from pathlib import Path
+ from typing import Any, Callable
+@@ -27,7 +29,6 @@ from core.dataset_selection import (
+     update_fixed_execute_manifest,
+ )
+ from core.io_utils import load_json, write_json
+-from core.llm_judge import build_judge_from_config
+ from core.memory_worker import append_trajectory_judge_result, run_memory_worker_batch, update_trace_correct
+ from core.token_usage import empty_token_usage
+ 
+@@ -352,6 +353,26 @@ def _persist_run_judgment(
+         )
+ 
+ 
++def _gateway_verdict(cfg: dict[str, Any], sample_id: str, text: str) -> bool:
++    """The verdict of the gateway that serves the run's models (POST ``score_url``: BabyVision's \\boxed{} extraction,
++    exact match, else the official LLM judge), so that no answer has to be where the run can read it. ``text`` is the
++    worker's whole final message: BabyVision scores the last \\boxed{} of the reply, not its last paragraph."""
++    request = urllib.request.Request(
++        str(cfg["score_url"]),
++        data=json.dumps({"task_id": int(sample_id.removeprefix("bv_")), "text": text, "loose": False}).encode(),
++        headers={"Authorization": f"Bearer {os.environ[str(cfg['api_key_env'])]}", "Content-Type": "application/json"},
++    )
++    last = ""
++    for attempt in range(6):
++        try:
++            with urllib.request.urlopen(request, timeout=900) as response:
++                return bool(json.loads(response.read())["correct"])
++        except (OSError, ValueError, KeyError) as exc:
++            last = f"{type(exc).__name__}: {exc}"[:300]
++        time.sleep(min(60, 5 * 2 ** attempt))
++    raise RuntimeError(f"the gateway did not score {sample_id}: {last}")
++
++
+ def apply_llm_judgments_to_results(
+     *,
+     project_root: Path,
+@@ -368,7 +389,6 @@ def apply_llm_judgments_to_results(
+     if not results:
+         return empty_token_usage()
+ 
+-    judge = None
+     total_valid = sum(
+         1
+         for result in results
+@@ -379,7 +399,6 @@ def apply_llm_judgments_to_results(
+     for result in results:
+         sid = str(result.get("sample_id", "")).strip()
+         pred = str(result.get("prediction", ""))
+-        gt = str(result.get("ground_truth", ""))
+         error = str(result.get("error", "")).strip()
+         termination_reason = str(result.get("termination_reason", "")).strip()
+ 
+@@ -406,12 +425,8 @@ def apply_llm_judgments_to_results(
+             )
+             continue
+ 
+-        question = question_by_id.get(sid, "")
+-        if judge is None:
+-            judge = build_judge_from_config(cfg)
+-        is_ok, meta = judge.judge(problem=question, pred=pred, gt=gt)
+-        ju = (meta or {}).get("token_usage") if isinstance(meta, dict) else None
+-        result["judge_token_usage"] = ju if isinstance(ju, dict) else empty_token_usage()
++        is_ok = _gateway_verdict(cfg, sid, str(result.get("final_text") or pred))
++        result["judge_token_usage"] = empty_token_usage()
+ 
+         result["correct"] = is_ok
+         _persist_run_judgment(
+@@ -429,7 +444,7 @@ def apply_llm_judgments_to_results(
+             flush=True,
+         )
+ 
+-    return judge.get_token_usage() if judge is not None else empty_token_usage()
++    return empty_token_usage()
+ 
+ 
+ def write_results_index(
+diff --git a/core/memory_worker.py b/core/memory_worker.py
+index 2ebfd74..8947791 100644
+--- a/core/memory_worker.py
++++ b/core/memory_worker.py
+@@ -96,6 +96,15 @@ def _recover_terminal_answer(hook: MemoryHookMiddleware) -> tuple[str, bool]:
+     return "", False
+ 
+ 
++def _final_text(hook: MemoryHookMiddleware) -> str:
++    """The worker's last assistant message in full (its reasoning when the message is empty), the text the answer is
++    scored on."""
++    for entry in reversed(hook.trajectory.get_entries_since(0)):
++        if isinstance(entry, dict) and entry.get("type") == "assistant":
++            return str(entry.get("response_content") or entry.get("reasoning_content") or "")
++    return ""
++
++
+ def _write_trace(
+     sample: dict[str, Any],
+     messages: list[dict[str, Any]],
+@@ -486,6 +495,7 @@ def _run_one_sample_with_memory(
+         "data_source": sample.get("data_source", ""),
+         "ground_truth": gt,
+         "prediction": final_answer,
++        "final_text": _final_text(hook),
+         "correct": _norm(final_answer) == _norm(gt),  # fast string-match; benchmark stage uses LLM judge
+         "trace_file": _relpath(project_root, trace_file) if trace_file else "",
+         "trace_dir": _relpath(project_root, trace_file.parent) if trace_file else "",

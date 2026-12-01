@@ -1,0 +1,21 @@
+ViewCraft c1996d9, patch 01/06: the executor's reply cache can be switched off (models.<role>.cache: false).
+Why: ViewCraft caches the executor's replies by request, and its prompt carries no question id, so every further
+pass over a question - an identical request - would replay the first pass. run_viewcraft.py sets cache: false for
+the executor; the other roles keep ViewCraft's behaviour.
+
+diff --git a/viewcraft/models.py b/viewcraft/models.py
+index 0a2e7c6..dfa0aa1 100644
+--- a/viewcraft/models.py
++++ b/viewcraft/models.py
+@@ -475,7 +475,10 @@ class ModelClient:
+              max_attempts: int = 6, use_cache: bool | None = None) -> ModelResponse:
+         payload = self.build_payload(messages, max_tokens, temperature, extra)
+         if use_cache is None:
+-            use_cache = self.role != "optimizer"
++            # `cache: false` in a role's config makes every request a fresh
++            # sample, as repeated passes over one question must be
++            use_cache = (self.role != "optimizer"
++                         and self.spec.get("cache", True))
+         # A model alias served by another endpoint is a different model.
+         cache_payload = {"request": payload,
+                          "endpoint": self.endpoints[self.transport],

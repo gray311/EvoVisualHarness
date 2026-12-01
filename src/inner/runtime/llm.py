@@ -7,7 +7,8 @@ processes inherit:
     EVH_API_KEY_FILE    a file holding the key - or several, one per line: a key pool (keep it 0600, outside the
                         repository); else EVH_API_KEY, else OPENAI_API_KEY. Keys are never logged or put on a command line.
     EVH_EXECUTOR        the frozen executor model;  EVH_PROPOSER  the proposer model
-    EVH_EFFORT          optional reasoning effort sent as ``reasoning_effort`` (e.g. "xhigh")
+    EVH_EFFORT          optional reasoning effort sent as ``reasoning_effort`` (e.g. "xhigh"); EVH_EXECUTOR_EFFORT and
+                        EVH_PROPOSER_EFFORT set it per role (an executor may not accept the field at all: set it to "none")
     EVH_STREAM          1 = stream replies (keeps long reasoning calls alive on endpoints that drop idle connections)
 
 Calls rotate through the key pool, so parallel rollouts spread over it and the endpoint's per-key rate limits add up; a
@@ -35,6 +36,13 @@ ENDPOINT = API_BASE + "/chat/completions"
 EXECUTOR = os.environ.get("EVH_EXECUTOR", "")
 PROPOSER = os.environ.get("EVH_PROPOSER", "")
 EFFORT = os.environ.get("EVH_EFFORT") or None          # e.g. "xhigh": sent as reasoning_effort
+
+
+def effort_for(model: str) -> str | None:
+    """The reasoning effort sent with a call to ``model``: the per-role setting, else EVH_EFFORT; "none" sends none."""
+    role = "EVH_PROPOSER_EFFORT" if model == PROPOSER else "EVH_EXECUTOR_EFFORT"
+    value = os.environ.get(role) or EFFORT
+    return None if not value or value.lower() == "none" else value
 EFFORT_MAX_TOKENS = int(os.environ.get("EVH_EFFORT_MAX_TOKENS", "64000"))
 EFFORT_TIMEOUT = float(os.environ.get("EVH_EFFORT_TIMEOUT", "900"))
 # streamed replies (EVH_STREAM=1): some endpoints drop a non-streamed call that runs past a few minutes
@@ -190,24 +198,39 @@ def chat(model: str, messages: list[dict], *, tools: list[dict] | None = None,
 
     `hang_retries` caps the retries after a request that hung (no reply before the timeout) separately from
     `retries`: a prompt that made the model reason past the endpoint's ceiling once mostly does so again."""
+    payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
+    if tools:
+        payload["tools"] = tools
+    if temperature is not None:
+        payload["temperature"] = temperature
+    body = complete(payload, timeout=timeout, retries=retries, usage=usage, label=label, hang_retries=hang_retries)
+    return body["choices"][0].get("message") or {}
+
+
+def complete(payload: dict[str, Any], *, timeout: float | None = None, retries: int = 8, usage: Usage | None = None,
+             label: str = "", hang_retries: int | None = None, as_run: bool = True) -> dict:
+    """One chat-completions request, sent with the run's settings for its model, through the key pool and the retry
+    loop. Returns the reply body (it has ``choices``); raises LLMError on transport failure.
+
+    ``as_run``: the payload's model gets the run's reasoning effort and token cap, and loses its sampling temperature,
+    as every call of ``chat`` does; False sends the payload as it is (a call made the way another program makes it, e.g.
+    the BabyVision judge)."""
+    model = payload.get("model") or ""
     if not model:
         raise LLMError("no model name: set EVH_EXECUTOR and EVH_PROPOSER (config/local.env)")
     explicit = timeout is not None
     if timeout is None:
         timeout = 1200.0 if model == PROPOSER else 300.0
-    if EFFORT:
+    effort = effort_for(model) if as_run else None
+    payload = dict(payload)
+    if effort:
         # reasoning models: the effort is the knob; sampling temperature is not accepted, and the reasoning tokens
         # count against max_tokens, so the cap is raised. The timeout is a hang detector, not a budget.
-        max_tokens, temperature = max(max_tokens, EFFORT_MAX_TOKENS), None
+        payload["max_tokens"] = max(int(payload.get("max_tokens") or 0), EFFORT_MAX_TOKENS)
+        payload["reasoning_effort"] = effort
+        payload.pop("temperature", None)
         if not explicit:
             timeout = EFFORT_TIMEOUT
-    payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
-    if EFFORT:
-        payload["reasoning_effort"] = EFFORT
-    if tools:
-        payload["tools"] = tools
-    if temperature is not None:
-        payload["temperature"] = temperature
     tag = f"{model.split('/')[-1]}{(' ' + label) if label else ''}"
     last = ""
     hangs = 0
@@ -231,9 +254,8 @@ def chat(model: str, messages: list[dict], *, tools: list[dict] | None = None,
                 body = r.json()
                 if usage is not None:
                     usage.add(body.get("usage"))
-                choices = body.get("choices") or []
-                if choices:
-                    return choices[0].get("message") or {}
+                if body.get("choices"):
+                    return body
                 last = f"no choices in reply: {str(body)[:200]}"
             elif r.status_code in (401, 402, 403) or (r.status_code in (400, 429)
                                                       and any(w in r.text.lower() for w in EXHAUSTED)):

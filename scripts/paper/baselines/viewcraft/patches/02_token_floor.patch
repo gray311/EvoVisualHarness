@@ -1,0 +1,26 @@
+ViewCraft c1996d9, patch 02/06: a role may raise the token cap of every request it sends (models.<role>.min_tokens).
+Why: the optimizer's caps are fixed at its call sites (4096-12288 tokens); GPT-5.6 at xhigh spends them on hidden
+reasoning, and an empty or cut proposal raises ModelFormatError, which stops the whole search (chain.py, run).
+run_viewcraft.py sets min_tokens: 64000 for the optimizer, the cap the gateway gives every call anyway.
+
+diff --git a/viewcraft/models.py b/viewcraft/models.py
+index dfa0aa1..c4ff2fd 100644
+--- a/viewcraft/models.py
++++ b/viewcraft/models.py
+@@ -439,10 +439,15 @@ class ModelClient:
+     def build_payload(self, messages: list[dict], max_tokens: int = 4096,
+                       temperature: float | None = None,
+                       extra: dict | None = None) -> dict:
++        # `min_tokens` in a role's config raises every request's cap: the
++        # optimizer's caps are fixed at its call sites (4096-12288), a
++        # reasoning model spends them on hidden reasoning, and an empty
++        # proposal stops the run
+         payload: dict[str, Any] = {
+             "model": self.model_id,
+             "messages": messages,
+-            self.tok_field: max_tokens,
++            self.tok_field: max(max_tokens,
++                                int(self.spec.get("min_tokens", 0))),
+             "stream": False,
+         }
+         # Decoding is part of the frozen protocol: fall back to the configured
