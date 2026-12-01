@@ -33,7 +33,7 @@ discovery = ["engibench"]
 dev = ["pytest"]
 
 [project.urls]
-Repository = "https://github.com/SaFo-Lab/EvoVisualHarness"   # TODO(authors): confirm the release URL
+Repository = "https://github.com/gray311/EvoVisualHarness"
 "Package format" = "https://github.com/SaFo-Lab/HarnessTTT"
 
 [tool.setuptools]

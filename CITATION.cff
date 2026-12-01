@@ -5,7 +5,7 @@ type: software
 # TODO(authors): the draft lists "Authors to be confirmed"
 authors:
   - name: "EvoVisualHarness authors"
-repository-code: "https://github.com/SaFo-Lab/EvoVisualHarness"
+repository-code: "https://github.com/gray311/EvoVisualHarness"
 preferred-citation:
   type: article
   title: "EvoVisualHarness: Evolving Task-Specific Visual Harnesses for Multimodal Agents"
