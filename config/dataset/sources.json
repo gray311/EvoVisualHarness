@@ -1,0 +1,32 @@
+{
+ "schema": "evovisualharness-sources/1.0",
+ "note": "Public, pinned external code and data. scripts/setup/setup_dataset.py clones each repository at its commit into .deps/ (git-ignored); nothing from them is copied into this tree.",
+ "repos": [
+  {
+   "name": "VISTA",
+   "for": "babyvision (dataset loader, official question text, answer extraction, exact match and LLM judge) and the VISTA baseline harnesses (inner/baselines/)",
+   "url": "https://github.com/joshhhhhan/VISTA.git",
+   "commit": "c97c354f0a8948256545a3e8850a1848f8e5b8c1",
+   "license": "MIT",
+   "dest": "VISTA"
+  },
+  {
+   "name": "BabyVision",
+   "for": "the benchmark itself; VISTA's loader requires exactly this revision",
+   "url": "https://github.com/UniPat-AI/BabyVision.git",
+   "commit": "7f92fd4b1dc1c68b7b936a9bc09c68b4a944a55a",
+   "dest": "VISTA/local/BabyVision",
+   "unpack": "data/babyvision_data.zip"
+  },
+  {
+   "name": "skydiscover",
+   "for": "the seed programs of the discovery tasks cp26 (circle packing) and heilbronn11",
+   "url": "https://github.com/skydiscover-ai/skydiscover.git",
+   "commit": "0d932b690670a7e544388ad362e9876c8bd256a0",
+   "dest": "skydiscover"
+  }
+ ],
+ "python_packages": {
+  "engibench": "the EngiBench design problems (beams2d, photonics2d, thermoelastic2d): pip install -e \".[discovery]\""
+ }
+}

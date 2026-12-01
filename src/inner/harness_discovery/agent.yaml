@@ -1,0 +1,29 @@
+type: agent
+name: initial_discovery
+description: >-
+  Seed harness. Text only: the executor sees the program, scores and diagnostics, never a picture. This is the discovery baseline and the starting point of evolution.
+system_prompt: ./system.md
+system_prompt_type: file
+tool_call_mode: structured
+max_iterations: 36
+keep_images: 8
+tools:
+  - name: edit_solution
+    yaml_path: ./tools/edit_solution.tool.yaml
+    binding: inner.tools.discovery:edit_solution
+  - name: evaluate_solution
+    yaml_path: ./tools/evaluate_solution.tool.yaml
+    binding: inner.tools.discovery:evaluate_solution
+  - name: finish
+    yaml_path: ./tools/finish.tool.yaml
+    binding: inner.tools.discovery:finish
+
+stop_tools: [finish]
+
+skills:
+  - ./skills/discovery-optimization
+
+middlewares:
+  - import: inner.runtime.middleware:BudgetReminderMiddleware
+    params:
+      remind_from_left: 3

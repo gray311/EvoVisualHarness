@@ -1,0 +1,22 @@
+# Regenerable payloads: external checkouts (scripts/setup/setup_dataset.py) and run directories
+/.deps
+/runs
+# Python
+__pycache__/
+*.py[cod]
+# job artefacts
+*.log
+*.out
+*.err
+# editor / OS
+.DS_Store
+*.swp
+# site settings (copy config/local.env.example to config/local.env); keys never live in the tree
+/config/local.env
+# test cache
+.pytest_cache/
+# packaging
+*.egg-info/
+/build/
+/dist/
+/.venv/

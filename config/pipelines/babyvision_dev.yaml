@@ -1,0 +1,6 @@
+# BabyVision, every question type: the proposer studies dev_feedback, acceptance is decided on dev_gate (which it never
+# sees one by one), and dev_test holds everything else, VISTA's 25 held-out questions included.
+task: babyvision
+name: babyvision_dev
+gate_split: dev_gate
+feedback_split: dev_feedback

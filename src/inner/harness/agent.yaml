@@ -1,0 +1,13 @@
+type: agent
+name: initial
+description: 'The initial visual harness for question-answering families: the question
+  image (or the last frame of a stream) and the question, no tools. Evolution starts here.'
+system_prompt: ./system.md
+system_prompt_type: file
+tool_call_mode: structured
+max_iterations: 12
+keep_images: 24
+tools: []
+stop_tools: []
+skills: []
+middlewares: []

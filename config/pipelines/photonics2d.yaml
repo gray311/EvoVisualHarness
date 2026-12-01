@@ -1,0 +1,4 @@
+# EngiBench Photonics2D (discovery: the harness renders every view from the design state).  Needs `pip install -e ".[discovery]"`.
+task: photonics2d
+k: 6
+evals: 20

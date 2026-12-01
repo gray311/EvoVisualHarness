@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 230" width="1060" height="230" role="img" aria-label="EvoVisualHarness: evolve how a frozen model looks">
+  <!-- flat wordmark on a light panel so it reads on light and dark GitHub themes; accent teal #0F8B8D (the paper's), ink #1f1f1f -->
+  <rect x="2" y="2" width="1056" height="226" rx="22" fill="#ffffff" stroke="#0F8B8D" stroke-width="3"/>
+  <!-- mark: a frozen executor block inside the harness, with a lens (a view) on the harness and the proposer's edit as an arrow -->
+  <g transform="translate(58,52)">
+    <rect x="0" y="0" width="126" height="126" rx="18" fill="none" stroke="#0F8B8D" stroke-width="7"/>
+    <rect x="31" y="31" width="64" height="64" rx="10" fill="#1f1f1f"/>
+    <circle cx="126" cy="126" r="26" fill="#ffffff" stroke="#0F8B8D" stroke-width="7"/>
+    <circle cx="126" cy="126" r="9" fill="#E9A139"/>
+    <path d="M 63 -26 L 63 -8" stroke="#0F8B8D" stroke-width="7" stroke-linecap="round"/>
+    <path d="M 48 -14 L 63 -2 L 78 -14" fill="none" stroke="#0F8B8D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="248" y="118" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="84" font-weight="700" letter-spacing="-2" fill="#1f1f1f">EvoVisual<tspan fill="#0F8B8D">Harness</tspan></text>
+  <text x="252" y="172" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="400" fill="#1f1f1f">Evolve how a frozen model looks</text>
+</svg>

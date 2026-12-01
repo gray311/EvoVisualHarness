@@ -1,0 +1,26 @@
+type: tool
+name: read_pixels
+description: >-
+  Read exact colours from regions of the current solution's image as a symbolic grid.
+  Each view is a box (fractions, origin top-left) sampled on a rows x columns grid;
+  colours map to a symbol palette shared across calls. At most 4096 samples per call.
+input_schema:
+  type: object
+  properties:
+    question:
+      type: string
+    views:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        properties:
+          x0: {type: number}
+          y0: {type: number}
+          x1: {type: number}
+          y1: {type: number}
+          rows: {type: integer}
+          columns: {type: integer}
+        required: [x0, y0, x1, y1, rows, columns]
+  required: [question, views]
+  additionalProperties: false

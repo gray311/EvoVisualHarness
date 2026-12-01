@@ -1,0 +1,19 @@
+type: agent
+name: vista_qa
+description: 'VISTA''s BabyVision harness: VISTA''s system prompt and its inspect
+  and read_pixels tools, run through VISTA''s own handlers.'
+system_prompt: ./system.md
+system_prompt_type: file
+tool_call_mode: structured
+max_iterations: 12
+keep_images: 24
+tools:
+- name: inspect
+  yaml_path: ./tools/inspect.tool.yaml
+  binding: inner.tools.vista_bv:inspect
+- name: read_pixels
+  yaml_path: ./tools/read_pixels.tool.yaml
+  binding: inner.tools.vista_bv:read_pixels
+stop_tools: []
+skills: []
+middlewares: []

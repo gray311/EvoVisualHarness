@@ -1,0 +1,14 @@
+type: tool
+name: view_solution
+description: >-
+  Look at the current (or best) solution as the task renders it. Returns the image.
+  Coordinates for inspect and read_pixels are fractions of the image's width and
+  height, origin top-left.
+input_schema:
+  type: object
+  properties:
+    which:
+      type: string
+      enum: [current, best]
+      description: Which evaluated solution to view.
+  additionalProperties: false

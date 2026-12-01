@@ -1,0 +1,37 @@
+# EvoVisualHarness evolve loop: defaults.  A run is `python3 src/pipeline.py config/pipelines/<task>.yaml`, whose keys
+# override these.  One file = one run (run dir <run_root>/<campaign>/<name>); site settings come from config/local.env.
+campaign: evh              # campaign dir under run_root; holds every run of the campaign and the shared library/
+run_root: runs             # relative to the repository
+# name: babyvision         # run dir name (default: the task's name); give a second independent run its own name
+# task: babyvision         # babyvision | framestream | glyphstream | custom:<dir> | cp26 | heilbronn11 | photonics2d | thermoelastic2d | beams2d
+# seed_harness: src/inner/harness   # default: src/inner/harness (QA families) or src/inner/harness_discovery
+# library: runs/evh/library         # default: <run_root>/<campaign>/library
+
+rounds: 3                  # outer rounds
+proposals: 4               # candidate harnesses per round (K)
+alpha: 0.125               # level of the paired sign test against the incumbent (the twin uses beta = 0.25)
+parallel: 12               # rollouts in flight
+
+# question-answering families
+gate_split: gate           # the questions acceptance is decided on (never shown to the proposer one by one)
+gate_passes: 1
+feedback_split: feedback   # the questions the proposer studies; null = the gate split
+feedback_passes: 1
+gate_unit: question        # sign-test unit: question (its passes averaged) | seed
+twin_mode: swap            # evidence twin: swap (another question's image, undetectable) | black
+examples_per_type: 1       # example images per question type in the proposer's prompt
+
+# discovery families
+k: 6                       # paired seeds per candidate
+evals: 20                  # evaluator calls per rollout
+
+# search
+dimensions: true           # each round starts with the proposer's own brainstorm of dimensions to explore
+mmr: 0.7                   # choose the round's dimensions by maximal marginal relevance (novelty weight)
+exploit: 2                 # slots for the proposer's top-ranked dimensions before MMR picks the rest
+other_parents: 2           # slots for dimensions built on an archived candidate rather than the incumbent
+crossover: true            # combine the round's two best candidates into one more candidate
+novelty: true              # novelty judge + code audit: a candidate whose code hard-codes a conclusion is refused
+targeted: true             # judge a part on the questions where it acted (2 confirmation passes for small scopes)
+archive_from: []           # earlier run dirs whose candidates join the archive as possible parents
+preflight: true            # seed harness check, runtime audit and one call per model before the first round

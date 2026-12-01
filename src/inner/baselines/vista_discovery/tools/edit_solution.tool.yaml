@@ -1,0 +1,17 @@
+type: tool
+name: edit_solution
+description: >-
+  Change the program. Two accepted formats: (1) PREFERRED - one or more targeted
+  SEARCH/REPLACE diff blocks, each matching the current program exactly:
+  '<<<<<<< SEARCH' / exact original lines / '=======' / new lines / '>>>>>>> REPLACE'.
+  Do not rewrite the whole program for a small change. (2) A full rewrite - the
+  complete new program as plain code. Keep the entry function's name and outputs.
+  After editing, call evaluate_solution to score it.
+input_schema:
+  type: object
+  properties:
+    code:
+      type: string
+      description: SEARCH/REPLACE diff block(s) to apply, or the full replacement program.
+  required: [code]
+  additionalProperties: false

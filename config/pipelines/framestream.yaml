@@ -1,0 +1,4 @@
+# FrameStream: 8-frame scenes streamed to the harness through on_frame; the executor sees only the last frame.
+task: framestream
+gate_split: fs_gate        # 120 sequences
+feedback_split: fs_feedback  # 36 sequences; fs_test (240) is held out

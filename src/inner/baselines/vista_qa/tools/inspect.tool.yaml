@@ -1,0 +1,71 @@
+type: tool
+name: inspect
+description: Inspect one or more supplied visuals without changing the task. Select
+  an event, optionally an earlier moment and a view name. Include a visual question
+  and a label for each view. Regions use original image pixels; crops are enlarged
+  proportionally without smoothing to fit within 600x600.
+input_schema:
+  type: object
+  additionalProperties: false
+  required:
+  - question
+  - views
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 1024
+    views:
+      type: array
+      minItems: 1
+      maxItems: 16
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - label
+        - event
+        properties:
+          label:
+            type: string
+            minLength: 1
+            maxLength: 128
+          region:
+            type: object
+            additionalProperties: false
+            required:
+            - x
+            - y
+            - width
+            - height
+            properties:
+              x:
+                type: integer
+                minimum: 0
+                maximum: 599
+              y:
+                type: integer
+                minimum: 0
+                maximum: 599
+              width:
+                type: integer
+                minimum: 1
+                maximum: 600
+              height:
+                type: integer
+                minimum: 1
+                maximum: 600
+          event:
+            type: integer
+            minimum: 0
+            description: This role's event number, starting at 0, shown with a supplied
+              visual or in history.
+          moment:
+            type: integer
+            minimum: 0
+            description: Observation within the event; omit for the final observation.
+          view:
+            type: string
+            minLength: 1
+            description: View name; required only when the observation has multiple
+              views.

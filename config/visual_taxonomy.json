@@ -1,0 +1,642 @@
+{
+ "about": "Prior knowledge for the Lens proposer. A vocabulary, not a template: the proposer writes harness code freely and may use none of this.",
+ "principles": [
+  {
+   "rule": "Score rosters, not operations.",
+   "why": "Giving a reasoner every tool scored below a random subset and below no tools at all (VisTA, ChartQA). Adding an operation can make a harness worse.",
+   "source": "VisTA 2505.20289"
+  },
+  {
+   "rule": "Synthesising a view from state pays far more than editing a given image.",
+   "why": "Rendering a graph, plot, board or next state produced the largest gains in the corpus; edits of a given image gave modest gains with regressions. Where the task lets the harness draw the view, what to draw is the main lever.",
+   "source": "Visual Sketchpad 2406.09403; ViLaSR 2506.09965; VPRL 2505.11409; ReFocus 2501.05452"
+  },
+  {
+   "rule": "Pay for corrections, not for calls.",
+   "why": "A fitness that rewards tool use gets theatre: a policy executes visual operations superficially while answering from text. Count instances a harness FIXES separately from instances it BREAKS; a break is worse than doing nothing.",
+   "source": "Pixel Reasoner 2505.15966; VisTA 2505.20289 (+1 fix / -0.5 break)"
+  },
+  {
+   "rule": "Calling a tool is not relying on what it returned.",
+   "why": "Replacing every returned crop with a black image left V*Bench scores within 75.9-87.4% for all models: the tools were not doing the work.",
+   "source": "VisualNeedle 2605.26380"
+  },
+  {
+   "rule": "Use is sparse at the optimum.",
+   "why": "Trained tool policies converge to calling a tool on roughly one query in ten. Heavy use is not evidence of value; over-querying is a named failure phase.",
+   "source": "OpenThinkIMG 2505.08617; DeepEyes 2505.14362"
+  },
+  {
+   "rule": "Wording decides whether a tool is used.",
+   "why": "Models are reluctant to use novel visual operations; tool propensity differs by model. A capability the agent does not reach for is worth nothing, so the instruction that makes it reach is part of the harness.",
+   "source": "Survey 2506.23918 §3.3.3; Visual Sketchpad (GPT-4 Turbo rarely segments); SoM"
+  },
+  {
+   "rule": "A failed operation is not a no-op.",
+   "why": "After a tool error, models hallucinated content they never saw, or ignored the error and answered from text. An operation that errors on this task's views is harmful.",
+   "source": "Pixel Reasoner 2505.15966"
+  },
+  {
+   "rule": "The cheapest harness that suffices wins.",
+   "why": "The survey's blueprint routes simple tasks down a direct path and allows early exit; its worked example prefers a cheap measurement tool to a full simulation.",
+   "source": "Survey 2506.23918 §2.2, §8.5.2"
+  }
+ ],
+ "operations": [
+  {
+   "name": "crop",
+   "what": "Extract a sub-region, no resize.",
+   "io": "image+box -> image",
+   "family": "select",
+   "source": "VisProg CROP; ViperGPT ImagePatch.crop; OpenThinkIMG Crop"
+  },
+  {
+   "name": "crop_relative",
+   "what": "Crop the region left/right/above/below an anchor box.",
+   "io": "image+box -> image",
+   "family": "select",
+   "source": "VisProg CROP_LEFTOF/RIGHTOF/ABOVE/BELOW"
+  },
+  {
+   "name": "zoom_in",
+   "what": "Crop then resize back to the encoder's native resolution so detail survives.",
+   "io": "image+box -> image",
+   "family": "select",
+   "source": "Visual Sketchpad; DeepEyes; Pixel Reasoner CropImage; Chain-of-Focus"
+  },
+  {
+   "name": "recursive_subdivide_search",
+   "what": "Split into quadrants, score each by a cue, recurse toward a small target.",
+   "io": "image+text -> box",
+   "family": "select",
+   "source": "V*/SEAL 2312.14135; ZoomEye (via_survey)"
+  },
+  {
+   "name": "contextual_cue_localize",
+   "what": "When the target is not visible, localise where it is likely to be.",
+   "io": "image+text -> heatmap",
+   "family": "select",
+   "source": "V*/SEAL"
+  },
+  {
+   "name": "sliding_window_detect",
+   "what": "Tile the image and detect in each tile, returning zoomed patches.",
+   "io": "image+text -> images+boxes",
+   "family": "select",
+   "source": "Visual Sketchpad"
+  },
+  {
+   "name": "zoom_subfigure",
+   "what": "Isolate one panel of a composite figure.",
+   "io": "image+text -> image",
+   "family": "select",
+   "source": "OpenThinkIMG ZoomInSubfigure; ReFocus (CharXiv)"
+  },
+  {
+   "name": "select_frames",
+   "what": "Pick a sparse subset of frames to inspect closely.",
+   "io": "video+indices -> images",
+   "family": "select",
+   "source": "Pixel Reasoner SelectFrames"
+  },
+  {
+   "name": "detect",
+   "what": "Open-vocabulary localisation.",
+   "io": "image+text -> boxes",
+   "family": "perceive",
+   "source": "VisProg LOC; ViperGPT find; Visual Sketchpad; OpenThinkIMG GroundingDINO"
+  },
+  {
+   "name": "verify_property",
+   "what": "Boolean perceptual predicate, cheaper than a caption.",
+   "io": "image+text -> bool",
+   "family": "perceive",
+   "source": "ViperGPT exists / verify_property"
+  },
+  {
+   "name": "segment",
+   "what": "Panoptic or class-agnostic masks.",
+   "io": "image -> masks",
+   "family": "perceive",
+   "source": "VisProg SEG; Visual Sketchpad; OpenThinkIMG SAM; SoM"
+  },
+  {
+   "name": "segment_around_point",
+   "what": "Refine a mask locally around one point.",
+   "io": "image+point -> mask",
+   "family": "perceive",
+   "source": "OpenThinkIMG SegmentRegionAroundPoint"
+  },
+  {
+   "name": "point",
+   "what": "Emit one coordinate for a described location.",
+   "io": "image+text -> point",
+   "family": "perceive",
+   "source": "OpenThinkIMG Point"
+  },
+  {
+   "name": "select_region",
+   "what": "Pick the region best matching a query.",
+   "io": "masks+text -> mask",
+   "family": "perceive",
+   "source": "VisProg SELECT; ViperGPT best_image_match"
+  },
+  {
+   "name": "classify_regions",
+   "what": "Label regions from a category list.",
+   "io": "masks+labels -> labels",
+   "family": "perceive",
+   "source": "VisProg CLASSIFY; ViperGPT best_text_match"
+  },
+  {
+   "name": "compute_depth",
+   "what": "Depth map to look at, or a scalar depth to compute with.",
+   "io": "image -> image | float",
+   "family": "perceive",
+   "source": "Visual Sketchpad (map); ViperGPT (scalar)"
+  },
+  {
+   "name": "set_of_mark",
+   "what": "Overlay IDs on regions so the model refers to them by symbol, not coordinate.",
+   "io": "image+masks -> image",
+   "family": "annotate",
+   "source": "Set-of-Mark 2310.11441; Visual Sketchpad"
+  },
+  {
+   "name": "draw_box",
+   "what": "Draw labelled bounding boxes.",
+   "io": "image+boxes -> image",
+   "family": "annotate",
+   "source": "VisProg TAG; ReFocus draw; ViLaSR Object Mapper"
+  },
+  {
+   "name": "highlight",
+   "what": "Translucent colour wash over the region of interest.",
+   "io": "image+boxes -> image",
+   "family": "annotate",
+   "source": "ReFocus focus_on_*_with_highlight"
+  },
+  {
+   "name": "mask_out",
+   "what": "Blank everything not of interest - subtractive attention.",
+   "io": "image+boxes -> image",
+   "family": "annotate",
+   "source": "ReFocus focus_on_*_with_mask; IVM (via_survey)"
+  },
+  {
+   "name": "draw_auxiliary_line",
+   "what": "Add a construction line not present in the original.",
+   "io": "image+construction -> image",
+   "family": "annotate",
+   "source": "Visual Sketchpad; ViLaSR Path Tracer"
+  },
+  {
+   "name": "draw_axis_line",
+   "what": "Draw a horizontal/vertical line at a value to read a chart against.",
+   "io": "image+value -> image",
+   "family": "annotate",
+   "source": "OpenThinkIMG DrawHorizontalLineByY / DrawVerticalLineByX"
+  },
+  {
+   "name": "draw_red_circle",
+   "what": "Single mark to redirect attention.",
+   "io": "image+point -> image",
+   "family": "annotate",
+   "source": "Shtedritski et al. (via_survey)"
+  },
+  {
+   "name": "overlay_images",
+   "what": "Composite two images to compare or align them.",
+   "io": "image+image -> image",
+   "family": "annotate",
+   "source": "Visual Sketchpad overlay_images"
+  },
+  {
+   "name": "saliency_emphasis",
+   "what": "Keep the subject sharp, suppress the rest.",
+   "io": "image+masks -> image",
+   "family": "annotate",
+   "source": "VisProg COLORPOP / BGBLUR"
+  },
+  {
+   "name": "ocr",
+   "what": "Read text with its boxes.",
+   "io": "image -> text+boxes",
+   "family": "readout",
+   "source": "OpenThinkIMG OCR; survey §4.3"
+  },
+  {
+   "name": "sub_question",
+   "what": "Ask a sub-question of a crop.",
+   "io": "image+text -> text",
+   "family": "readout",
+   "source": "VisProg VQA; ViperGPT simple_query"
+  },
+  {
+   "name": "get_color",
+   "what": "Read a colour value from a region.",
+   "io": "image+box -> text",
+   "family": "readout",
+   "source": "survey §4.3"
+  },
+  {
+   "name": "pixel_grid_readout",
+   "what": "Symbolic grid of a region's pixels - exact where the eye is not.",
+   "io": "image+box -> text",
+   "family": "readout",
+   "source": "VISTA read_pixels (our baseline)"
+  },
+  {
+   "name": "chart_to_table",
+   "what": "Derealise a chart into a table.",
+   "io": "image -> table",
+   "family": "readout",
+   "source": "VisTA (UniChart, DePlot, ChartMoE)"
+  },
+  {
+   "name": "chart_to_svg",
+   "what": "Extract a chart's primitives and colours as vector elements.",
+   "io": "image -> svg",
+   "family": "readout",
+   "source": "VisTA (OpenCV, ChartDet)"
+  },
+  {
+   "name": "diagram_to_symbolic",
+   "what": "Parse a geometry diagram into entities and relations.",
+   "io": "image -> logic form",
+   "family": "readout",
+   "source": "VisTA (DiagramFormalizer, Inter-GPS)"
+  },
+  {
+   "name": "rotate_resize",
+   "what": "Canonicalise orientation and scale.",
+   "io": "image -> image",
+   "family": "transform",
+   "source": "survey §4.3; ToolsRL (rotate, flip)"
+  },
+  {
+   "name": "render_from_state",
+   "what": "Execute code to DRAW the problem: plots, graph layouts, boards, packings.",
+   "io": "state -> image",
+   "family": "synthesise",
+   "source": "Visual Sketchpad (matplotlib, networkx, python-chess); CoSyn, MathCoder-VL (via_survey)"
+  },
+  {
+   "name": "render_constraint_violations",
+   "what": "Draw the state with what breaks a constraint made visible.",
+   "io": "state -> image",
+   "family": "synthesise",
+   "source": "mm_discovery CP26 render (red outlines on overlaps); ours"
+  },
+  {
+   "name": "render_comparison",
+   "what": "Draw two candidate states side by side or overlaid.",
+   "io": "state+state -> image",
+   "family": "synthesise",
+   "source": "ours; cf. Visual Sketchpad overlay_images"
+  },
+  {
+   "name": "generate_next_state",
+   "what": "Imagine the next visual state rather than describe it.",
+   "io": "image -> image",
+   "family": "synthesise",
+   "source": "VPRL 2505.11409; CoT-VLA, MVoT (via_survey)"
+  },
+  {
+   "name": "abstract_to_sketch",
+   "what": "Reduce to contours to strip nuisance detail.",
+   "io": "image -> image",
+   "family": "synthesise",
+   "source": "VAT (via_survey)"
+  },
+  {
+   "name": "state_as_text_grid",
+   "what": "Emit the spatial state as a character grid after each step.",
+   "io": "state -> text",
+   "family": "symbolic",
+   "source": "Visualization-of-Thought 2404.03622"
+  },
+  {
+   "name": "list_candidates",
+   "what": "Enumerate categories to drive a downstream visual decision.",
+   "io": "text -> text",
+   "family": "symbolic",
+   "source": "VisProg LIST; ViperGPT llm_query"
+  },
+  {
+   "name": "compose",
+   "what": "Variables, branches and loops over visual results: count, compare, filter.",
+   "io": "results -> results",
+   "family": "logic",
+   "source": "VisProg COUNT/EVAL; ViperGPT distance/overlaps_with; survey §4.3"
+  },
+  {
+   "name": "no_visual_operation",
+   "what": "Answer directly. The empty roster is a valid harness.",
+   "io": "- -> -",
+   "family": "logic",
+   "source": "VisTA (no-tool beat all-tools); survey §8.5.2 'simple, direct path'"
+  }
+ ],
+ "property_to_operation": [
+  {
+   "property": "the view is synthesised by the harness from known state",
+   "operations": [
+    "render_from_state",
+    "render_constraint_violations",
+    "render_comparison",
+    "state_as_text_grid",
+    "generate_next_state"
+   ],
+   "direction": "largest gains in the literature; the choice of what to draw is the lever",
+   "source": "Visual Sketchpad; ViLaSR; VPRL"
+  },
+  {
+   "property": "the view is given (cannot be redrawn)",
+   "operations": [
+    "crop",
+    "zoom_in",
+    "detect",
+    "segment",
+    "annotate family"
+   ],
+   "direction": "modest gains with real regression risk and perception-error propagation",
+   "source": "ReFocus; Visual Sketchpad (vision half); DeepEyes; Chain-of-Focus"
+  },
+  {
+   "property": "small target in a large or high-resolution image",
+   "operations": [
+    "zoom_in",
+    "recursive_subdivide_search",
+    "contextual_cue_localize",
+    "sliding_window_detect"
+   ],
+   "direction": "benefit grows with resolution - the best-validated gate for when zoom pays",
+   "source": "DeepEyes (HR-4K/8K); Chain-of-Focus (224/672/3840 px); V*/SEAL"
+  },
+  {
+   "property": "dense text, tables or charts",
+   "operations": [
+    "ocr",
+    "mask_out",
+    "highlight",
+    "draw_box",
+    "zoom_subfigure",
+    "draw_axis_line",
+    "chart_to_table"
+   ],
+   "direction": "editing at all matters more than which edit; some benchmarks flat or negative",
+   "source": "ReFocus (all tools similar; VTabFact flat; CharXiv negative); OpenThinkIMG; VisTA"
+  },
+  {
+   "property": "geometric construction",
+   "operations": [
+    "draw_auxiliary_line",
+    "diagram_to_symbolic",
+    "render_from_state"
+   ],
+   "direction": "weakest cell: drawing gave small gains, symbolic parsing was competitive",
+   "source": "Visual Sketchpad (geometry); VisTA beats Sketchpad via Inter-GPS"
+  },
+  {
+   "property": "sequential state, planning, navigation",
+   "operations": [
+    "state_as_text_grid",
+    "generate_next_state",
+    "draw_auxiliary_line"
+   ],
+   "direction": "strong for spatial planning; text grids can lose to plain chain of thought",
+   "source": "VPRL; ViLaSR (maze); VoT (ring navigation: CoT beat VoT)"
+  },
+  {
+   "property": "graph or network structure",
+   "operations": [
+    "render_from_state"
+   ],
+   "direction": "the strongest single result in the corpus, but strongly model-dependent",
+   "source": "Visual Sketchpad (networkx)"
+  },
+  {
+   "property": "1-D signal or function",
+   "operations": [
+    "render_from_state"
+   ],
+   "direction": "helps for SHAPE properties; model-dependent, can hurt, for algebraic ones",
+   "source": "Visual Sketchpad (convexity up; parity down for one model)"
+  },
+  {
+   "property": "fine colour, texture or correspondence",
+   "operations": [
+    "get_color",
+    "segment",
+    "set_of_mark",
+    "pixel_grid_readout"
+   ],
+   "direction": "helps when the model actually invokes it - propensity is the bottleneck",
+   "source": "Visual Sketchpad (GPT-4 Turbo rarely segments)"
+  },
+  {
+   "property": "counting",
+   "operations": [
+    "detect",
+    "compose",
+    "set_of_mark",
+    "zoom_in"
+   ],
+   "direction": "weakest payoff among perception families; strong models do well without ops",
+   "source": "Pixel Reasoner (TallyQA)"
+  },
+  {
+   "property": "spatial layout, occlusion, depth order",
+   "operations": [
+    "compute_depth",
+    "set_of_mark",
+    "draw_box"
+   ],
+   "direction": "marks turn coordinate regression into symbol selection",
+   "source": "Visual Sketchpad (BLINK); Set-of-Mark (RefCOCOg)"
+  },
+  {
+   "property": "a small, fixed palette (exact symbolic readout is lossless)",
+   "operations": [
+    "pixel_grid_readout"
+   ],
+   "direction": "exact readout is cheap and complete; perception-preservation screens are blind here",
+   "source": "ours: VISTA on ARC-AGI-3 (read_pixels 72% of visual calls)"
+  },
+  {
+   "property": "anti-aliased or photographic rendering",
+   "operations": [
+    "zoom_in",
+    "ocr",
+    "render_from_state"
+   ],
+   "direction": "symbolic pixel readout hits colour limits and refuses",
+   "source": "ours: VISTA read_pixels on matplotlib renders"
+  }
+ ],
+ "negative_evidence": [
+  {
+   "claim": "Giving the reasoner every tool scored below a random tool subset and below no tools.",
+   "category": "roster",
+   "source": "VisTA 2505.20289"
+  },
+  {
+   "claim": "Running VisProg as the reasoning method performed worse than the base model on every task.",
+   "category": "roster",
+   "source": "Visual Sketchpad 2406.09403"
+  },
+  {
+   "claim": "Set-of-Mark used as a generic visual prompt lowered one model's V*Bench score.",
+   "category": "mismatch",
+   "source": "Visual Sketchpad 2406.09403"
+  },
+  {
+   "claim": "Drawing to reason in space, without training, performed below the backbone alone.",
+   "category": "roster",
+   "source": "ViLaSR 2506.09965"
+  },
+  {
+   "claim": "Editing tables and charts left one benchmark flat and lowered another; oracle edits lowered several open models.",
+   "category": "no_gain",
+   "source": "ReFocus 2501.05452"
+  },
+  {
+   "claim": "Plotting a function lowered one model's accuracy on parity while raising convexity.",
+   "category": "no_gain",
+   "source": "Visual Sketchpad 2406.09403"
+  },
+  {
+   "claim": "Text-grid visualisation lost to plain chain of thought on ring navigation and for weaker models.",
+   "category": "no_gain",
+   "source": "Visualization-of-Thought 2404.03622"
+  },
+  {
+   "claim": "Line drawing lowered room-size and route-planning scores, which need global inference.",
+   "category": "no_gain",
+   "source": "ViLaSR 2506.09965"
+  },
+  {
+   "claim": "Without a tool reward, a model quickly stopped using its tools altogether.",
+   "category": "reluctance",
+   "source": "DeepEyes 2505.14362"
+  },
+  {
+   "claim": "A zero-shot model's rate of using pixel operations started near 20% and fell to zero under RL.",
+   "category": "reluctance",
+   "source": "Pixel Reasoner 2505.15966"
+  },
+  {
+   "claim": "Only one model could ground itself on Set-of-Mark marks; others could hardly interpret them.",
+   "category": "reluctance",
+   "source": "Set-of-Mark 2310.11441"
+  },
+  {
+   "claim": "Tool use converged to roughly one call per ten queries; over-querying is a named training phase.",
+   "category": "overuse",
+   "source": "OpenThinkIMG 2505.08617; DeepEyes 2505.14362"
+  },
+  {
+   "claim": "A policy earned a curiosity bonus by executing visual operations superficially while answering from text.",
+   "category": "reward_hacking",
+   "source": "Pixel Reasoner 2505.15966"
+  },
+  {
+   "claim": "Replacing returned crops with black images barely changed V*Bench accuracy.",
+   "category": "not_relied_on",
+   "source": "VisualNeedle 2605.26380"
+  },
+  {
+   "claim": "Answers were often derivable without conditioning on the state visualisation.",
+   "category": "not_relied_on",
+   "source": "Visualization-of-Thought 2404.03622"
+  },
+  {
+   "claim": "Visual reasoning cost 4-10x more per sample than the math regime, up to $0.133 and 26.6k tokens.",
+   "category": "cost",
+   "source": "Visual Sketchpad 2406.09403 (as reported)"
+  },
+  {
+   "claim": "Each visual step creates a hard ceiling on the depth of visual deliberation.",
+   "category": "cost",
+   "source": "Survey 2506.23918 §2.4"
+  },
+  {
+   "claim": "A wrong zoom establishes a false ground truth for all subsequent deliberation.",
+   "category": "error_propagation",
+   "source": "Survey 2506.23918 §2.4"
+  },
+  {
+   "claim": "Most errors came from vision specialists failing, e.g. a missed detection.",
+   "category": "error_propagation",
+   "source": "Visual Sketchpad 2406.09403"
+  },
+  {
+   "claim": "After a tool error a model hallucinated frames it never viewed, or ignored the error.",
+   "category": "error_propagation",
+   "source": "Pixel Reasoner 2505.15966"
+  },
+  {
+   "claim": "Visualisations were produced about half the time but were accurate only about a quarter of the time.",
+   "category": "error_propagation",
+   "source": "Visualization-of-Thought 2404.03622"
+  },
+  {
+   "claim": "Numeric marks confused a model on images containing arithmetic.",
+   "category": "mismatch",
+   "source": "Set-of-Mark 2310.11441"
+  },
+  {
+   "claim": "Tools with identical names behave differently across backends; a roster is not its names.",
+   "category": "mismatch",
+   "source": "OpenThinkIMG 2505.08617"
+  },
+  {
+   "claim": "Prevailing benchmarks measure final accuracy and miss whether the reasoning used the image.",
+   "category": "measurement",
+   "source": "Survey 2506.23918 §8.3"
+  },
+  {
+   "claim": "A VLM critiquing its own figures yielded polished plots that critics say hid weak results.",
+   "category": "presentation",
+   "source": "AI Scientist-v2 2504.08066 (critique: Pith review)"
+  },
+  {
+   "claim": "Reported deltas disagree with the same papers' own tables; do not anchor on effect sizes.",
+   "category": "measurement",
+   "source": "ReFocus, OpenThinkIMG, VisTA, Visual Sketchpad (internal inconsistencies)"
+  }
+ ],
+ "meta_policy": [
+  {
+   "method": "VisTA",
+   "what": "Learns which tools to select per query; a frozen reasoner answers. Oracle per-query choice far above the learned policy: selection headroom is large.",
+   "source": "2505.20289"
+  },
+  {
+   "method": "Pixel Reasoner",
+   "what": "Rate constraints on how often and how much to use pixel operations; converged trigger rates differ by task family.",
+   "source": "2505.15966"
+  },
+  {
+   "method": "DeepEyes",
+   "what": "Conditional tool bonus: only when the answer is right AND a tool was used.",
+   "source": "2505.14362"
+  },
+  {
+   "method": "Chain-of-Focus",
+   "what": "Decides whether the current view suffices before zooming, learned from per-resolution answerability labels.",
+   "source": "2505.15436"
+  },
+  {
+   "method": "VisProg",
+   "what": "Per-task-family module rosters are hand-registered in its source - prior art for per-family rosters, written by hand.",
+   "source": "2211.11559"
+  },
+  {
+   "method": "OpenThinkIMG",
+   "what": "Drops detection, segmentation and crop from its chart roster - a published pruning decision.",
+   "source": "2505.08617"
+  }
+ ]
+}

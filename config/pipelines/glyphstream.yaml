@@ -1,0 +1,5 @@
+# GlyphStream: FrameStream's questions about same-colour rotated letters on a noisy background; image memory is capped
+# by total pixels (one frame).
+task: glyphstream
+gate_split: gs_gate        # 60 sequences
+feedback_split: gs_feedback  # 24 sequences; gs_test (120) is held out

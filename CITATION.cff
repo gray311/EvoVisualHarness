@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use EvoVisualHarness, please cite the paper."
+title: "EvoVisualHarness: Evolving Task-Specific Visual Harnesses for Multimodal Agents"
+type: software
+# TODO(authors): the draft lists "Authors to be confirmed"
+authors:
+  - name: "EvoVisualHarness authors"
+repository-code: "https://github.com/SaFo-Lab/EvoVisualHarness"
+preferred-citation:
+  type: article
+  title: "EvoVisualHarness: Evolving Task-Specific Visual Harnesses for Multimodal Agents"
+  authors:
+    - name: "EvoVisualHarness authors"
+  year: 2026
+  journal: "arXiv preprint"

@@ -1,0 +1,38 @@
+{
+ "schema": "evovisualharness-lock/1.0",
+ "generated": "2026-11-26",
+ "python": {
+  "runs": "3.13.13",
+  "supported": ">=3.10"
+ },
+ "packages": {
+  "numpy": "2.5.4",
+  "scipy": "1.18.1",
+  "pillow": "12.3.0",
+  "matplotlib": "3.11.2",
+  "requests": "2.34.2",
+  "pyyaml": "6.0.3",
+  "engibench": "0.2.0"
+ },
+ "external": {
+  "VISTA": {
+   "url": "https://github.com/joshhhhhan/VISTA.git",
+   "commit": "c97c354f0a8948256545a3e8850a1848f8e5b8c1",
+   "dest": "VISTA"
+  },
+  "BabyVision": {
+   "url": "https://github.com/UniPat-AI/BabyVision.git",
+   "commit": "7f92fd4b1dc1c68b7b936a9bc09c68b4a944a55a",
+   "dest": "VISTA/local/BabyVision"
+  },
+  "skydiscover": {
+   "url": "https://github.com/skydiscover-ai/skydiscover.git",
+   "commit": "0d932b690670a7e544388ad362e9876c8bd256a0",
+   "dest": "skydiscover"
+  }
+ },
+ "config": {
+  "pipeline.yaml": "8c6eab3e3037abf5f5ce219c49fce2e16445e50857f1760369cdd0149785eaef",
+  "visual_taxonomy.json": "5aedefd27a16423f9a606cf06a34b9cb12668822eaa5c2ff7c33926922f7f2ab"
+ }
+}

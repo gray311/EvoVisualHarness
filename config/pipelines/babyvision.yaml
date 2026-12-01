@@ -1,0 +1,8 @@
+# BabyVision visual tracking, the paper's protocol: VISTA's 39 questions (Maze, Connect the lines), 14 selection /
+# 25 held-out.  The loop sees only the 14 selection questions (2 passes); report held-out numbers with
+#   python -m inner.cli.run_harness --harness <final> --task babyvision --split paper_heldout --passes 3 --tag ...
+task: babyvision
+gate_split: paper_selection
+gate_passes: 2
+feedback_split: null       # the proposer studies the selection questions themselves (VISTA's protocol)
+examples_per_type: 2

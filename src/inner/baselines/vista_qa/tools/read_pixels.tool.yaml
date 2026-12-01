@@ -1,0 +1,86 @@
+type: tool
+name: read_pixels
+description: Read RGB samples from one or more supplied visuals without changing the
+  task. Select an event, optionally a moment and view name, and an original-image
+  pixel region. The tool divides the region into equal rows and columns and samples
+  their center pixels. Colors are rounded to 4 bits per channel (16 levels each) so
+  compression noise does not fragment the palette; each reply carries its own palette
+  of at most 64 colors as symbols, with compact row strings, without interpreting
+  pixels. At most 64 views and 4096 total samples may be requested. Include a visual
+  question and labels.
+input_schema:
+  type: object
+  additionalProperties: false
+  required:
+  - question
+  - views
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 1024
+    views:
+      type: array
+      minItems: 1
+      maxItems: 64
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - label
+        - event
+        - region
+        - rows
+        - columns
+        properties:
+          label:
+            type: string
+            minLength: 1
+            maxLength: 128
+          region:
+            type: object
+            additionalProperties: false
+            required:
+            - x
+            - y
+            - width
+            - height
+            properties:
+              x:
+                type: integer
+                minimum: 0
+                maximum: 599
+              y:
+                type: integer
+                minimum: 0
+                maximum: 599
+              width:
+                type: integer
+                minimum: 1
+                maximum: 600
+              height:
+                type: integer
+                minimum: 1
+                maximum: 600
+          rows:
+            type: integer
+            minimum: 1
+            maximum: 600
+          columns:
+            type: integer
+            minimum: 1
+            maximum: 600
+          event:
+            type: integer
+            minimum: 0
+            description: This role's event number, starting at 0, shown with a supplied
+              visual or in history.
+          moment:
+            type: integer
+            minimum: 0
+            description: Observation within the event; omit for the final observation.
+          view:
+            type: string
+            minLength: 1
+            description: View name; required only when the observation has multiple
+              views.

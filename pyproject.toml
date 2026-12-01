@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evovisualharness"
+version = "0.1.0"
+description = "EvoVisualHarness: evolve a task-specific visual harness around a frozen multimodal model (paper code release)"
+readme = "README.md"
+# the loop, the runtime and the tests run on 3.10+ (runtime union types)
+requires-python = ">=3.10"
+# TODO(authors): the draft lists "Authors to be confirmed"; fill in with CITATION.cff and README.md
+authors = [{ name = "EvoVisualHarness authors" }]
+keywords = ["visual harness", "multimodal agents", "thinking with images", "harness evolution", "LLM agents"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Intended Audience :: Science/Research",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# the loop (proposer side), the QA and discovery runtimes (executor side) and the synthetic task families
+dependencies = [
+  "pyyaml>=6",
+  "numpy",
+  "scipy",
+  "pillow>=10.1",   # FreeType fonts for GlyphStream (ImageFont.load_default(size=...))
+  "matplotlib",     # the discovery tasks' default renderers
+  "requests",       # the OpenAI-compatible chat-completions client
+]
+
+[project.optional-dependencies]
+# the EngiBench design problems (beams2d, photonics2d, thermoelastic2d)
+discovery = ["engibench"]
+dev = ["pytest"]
+
+[project.urls]
+Repository = "https://github.com/SaFo-Lab/EvoVisualHarness"   # TODO(authors): confirm the release URL
+"Package format" = "https://github.com/SaFo-Lab/HarnessTTT"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["pipeline"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["evovisualharness*", "inner*", "outer*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.yml", "*.md", "*.json"]
+"inner" = ["harness/*", "harness_discovery/*", "harness_discovery/*/*", "harness_discovery/*/*/*", "baselines/*/*",
+           "baselines/*/*/*", "baselines/*/*/*/*"]
+"outer" = ["harness/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["scripts/tests"]
+pythonpath = ["src", "scripts/tests"]

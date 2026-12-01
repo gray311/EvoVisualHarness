@@ -1,0 +1,39 @@
+type: agent
+name: vista_discovery
+description: >-
+  VISTA's visual harness on a discovery task: the seed plus VISTA's view, inspect and read_pixels tools over the task's render, with VISTA's own limits.
+system_prompt: ./system.md
+system_prompt_type: file
+tool_call_mode: structured
+max_iterations: 36
+keep_images: 8
+tools:
+  - name: edit_solution
+    yaml_path: ./tools/edit_solution.tool.yaml
+    binding: inner.tools.discovery:edit_solution
+  - name: evaluate_solution
+    yaml_path: ./tools/evaluate_solution.tool.yaml
+    binding: inner.tools.discovery:evaluate_solution
+  - name: finish
+    yaml_path: ./tools/finish.tool.yaml
+    binding: inner.tools.discovery:finish
+  - name: view_solution
+    yaml_path: ./tools/view_solution.tool.yaml
+    binding: inner.tools.visual:view_solution
+  - name: inspect
+    yaml_path: ./tools/inspect.tool.yaml
+    binding: inner.tools.visual:inspect
+  - name: read_pixels
+    yaml_path: ./tools/read_pixels.tool.yaml
+    binding: inner.tools.visual:read_pixels
+
+stop_tools: [finish]
+
+skills:
+  - ./skills/discovery-optimization
+  - ./skills/visual-inspection
+
+middlewares:
+  - import: inner.runtime.middleware:BudgetReminderMiddleware
+    params:
+      remind_from_left: 3

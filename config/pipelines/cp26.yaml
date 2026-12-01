@@ -1,0 +1,4 @@
+# Circle packing, n=26 (discovery).  The seed program is SkyDiscover's (scripts/setup/setup_dataset.py --discovery).
+task: cp26
+k: 6
+evals: 20
