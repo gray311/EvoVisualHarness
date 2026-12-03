@@ -1,0 +1,10 @@
+# Zoned neutral-atom compilation (discovery).  SimpleTES's task, seed program and scorer, run in the discovery
+# interpreter.  One evaluation compiles 19 circuits (<=25 qubits) in about 250 s on an idle core, so the evaluation
+# budget and the parallelism are both smaller than the other tasks'.
+task: znaa
+k: 6
+evals: 8
+proposals: 16
+parallel: 4
+campaign: paper_fig2
+run_root: /lustre/fs12/portfolios/nvr/projects/nvr_av_end2endav/users/yingzim/VLM-RSI/evh_paper/runs

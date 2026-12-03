@@ -1,0 +1,9 @@
+# U-shaped scaling law (discovery).  The seed program and the scorer are SimpleTES's, run in the discovery
+# interpreter (scripts/setup/setup_discovery.py); the search scores the 389 train points, the held-out 127 are
+# scored only by the figure's rescoring pass.
+task: u_shape
+k: 6
+evals: 20
+proposals: 16
+campaign: paper_fig2
+run_root: /lustre/fs12/portfolios/nvr/projects/nvr_av_end2endav/users/yingzim/VLM-RSI/evh_paper/runs

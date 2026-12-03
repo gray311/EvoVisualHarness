@@ -1,0 +1,11 @@
+# Plumbing check for the external-evaluator path: one round, one candidate, two seeds.  Not a result.
+task: u_shape
+name: u_shape_smoke
+k: 2
+evals: 3
+proposals: 1
+rounds: 1
+dimensions: false
+crossover: false
+campaign: paper_fig2
+run_root: /lustre/fs12/portfolios/nvr/projects/nvr_av_end2endav/users/yingzim/VLM-RSI/evh_paper/runs

@@ -29,10 +29,29 @@
    "url": "https://github.com/skydiscover-ai/skydiscover.git",
    "commit": "0d932b690670a7e544388ad362e9876c8bd256a0",
    "dest": "skydiscover"
+  },
+  "SimpleTES": {
+   "url": "https://github.com/wq-will/SimpleTES.git",
+   "commit": "47d3413da1d85dc24341219d47452d2601e56a57",
+   "dest": ".deps/discovery/src/simpletes"
+  },
+  "Hyra-results": {
+   "url": "https://github.com/Tencent-Hunyuan/Hyra-results.git",
+   "commit": "0290b818c775c0aea3048edcc4dce1867561cc1d",
+   "dest": ".deps/discovery/src/hyra"
   }
  },
  "config": {
   "pipeline.yaml": "8c6eab3e3037abf5f5ce219c49fce2e16445e50857f1760369cdd0149785eaef",
   "visual_taxonomy.json": "5aedefd27a16423f9a606cf06a34b9cb12668822eaa5c2ff7c33926922f7f2ab"
+ },
+ "discovery_packages": {
+  "rdkit": "2026.9.3",
+  "vina": "1.2.7",
+  "meeko": "0.8.0",
+  "spiceypy": "8.4.0",
+  "numba": "0.68.1",
+  "datasets": "5.2.0",
+  "note": "installed in .deps/discovery/venv by scripts/setup/setup_discovery.py; the main package set above is unaffected because the externally scored tasks run in that interpreter, not this one"
  }
 }

@@ -24,6 +24,20 @@
    "url": "https://github.com/skydiscover-ai/skydiscover.git",
    "commit": "0d932b690670a7e544388ad362e9876c8bd256a0",
    "dest": "skydiscover"
+  },
+  {
+   "name": "SimpleTES",
+   "for": "the discovery tasks u_shape, znaa, cassini and rosetta: their task statements, seed programs and scorers. AGPL-3.0, so it is cloned and run, never copied into this tree.",
+   "url": "https://github.com/wq-will/SimpleTES.git",
+   "commit": "47d3413da1d85dc24341219d47452d2601e56a57",
+   "dest": ".deps/discovery/src/simpletes"
+  },
+  {
+   "name": "Hyra-results",
+   "for": "the parp1 docking receptor and scoring pipeline, and the hycell and hypde released models.",
+   "url": "https://github.com/Tencent-Hunyuan/Hyra-results.git",
+   "commit": "0290b818c775c0aea3048edcc4dce1867561cc1d",
+   "dest": ".deps/discovery/src/hyra"
   }
  ],
  "python_packages": {

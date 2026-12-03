@@ -190,15 +190,15 @@ def run(harness: Harness, task: DiscoveryTask, *, seed: int = 0, eval_budget: in
     session = Session(task, eval_budget=eval_budget, blank_visual=blank_visual,
                       progress=f"{harness.name} s{seed}{' blank' if blank_visual else ''}")
     ctx = ToolContext(session)
-    out = Rollout(harness.name, task.name, seed, blank_visual, best_score=session.best,
-                  seed_score=session.best)
+    out = Rollout(harness.name, task.name, seed, blank_visual, best_score=session.score(),
+                  seed_score=session.score())
     usage = Usage()
     keep = int(harness.spec.get("keep_images", 8))
     max_iter = int(harness.spec.get("max_iterations", 36))
     messages: list[dict] = [
         {"role": "system", "content": harness.system},
         {"role": "user", "content": (
-            f"{task.description}\n\nCurrent program (score {session.best:.6g}):\n```python\n"
+            f"{task.description}\n\nCurrent program (score {session.score():.6g}):\n```python\n"
             f"{session.program}\n```\n\n{_contract(harness, session)}\n\n"
             f"(rollout seed {seed})")},
     ]
@@ -270,7 +270,7 @@ def run(harness: Harness, task: DiscoveryTask, *, seed: int = 0, eval_budget: in
         out.crashed, out.error = True, f"LLMError: {exc}"[:400]
     except Exception:
         out.crashed, out.error = True, traceback.format_exc(limit=3)[-600:]
-    out.best_score, out.evals_used = session.best, session.evals_used
+    out.best_score, out.evals_used = session.score(), session.evals_used
     out.best_program, out.history = session.best_program, session.history
     out.usage, out.wall_s = usage.summary(), round(time.time() - t0, 1)
     return out

@@ -11,6 +11,7 @@ the harness renders.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import resource
@@ -28,11 +29,14 @@ import numpy as np
 CHILD = Path(__file__).resolve().parents[1] / "evaluation" / "child.py"
 os.environ.setdefault("MPLCONFIGDIR", os.environ.get("TMPDIR", "/tmp") + "/mpl")
 
+from inner.tasks.discovery_external import (  # noqa: E402
+    DISCOVERY_PY, DISCOVERY_ROOT, EXTERNAL_TASKS, ExternalTask)
 from inner.tasks.discovery_problems import COMMON_RULES, TASKS  # noqa: E402
 
+TASKS = {**TASKS, **EXTERNAL_TASKS}
 FORBIDDEN = re.compile(r"\b(engibench|ceviche|autograd|subprocess|multiprocessing|socket|requests)\b")
 CHILD_ENV = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
-SUPPORTED = ("cp26", "heilbronn11", "photonics2d", "thermoelastic2d", "beams2d")
+SUPPORTED = ("cp26", "heilbronn11", "photonics2d", "thermoelastic2d", "beams2d", *EXTERNAL_TASKS)
 
 
 @dataclass
@@ -84,6 +88,11 @@ class DiscoveryTask:
         if self.name not in SUPPORTED:
             raise ValueError(f"unsupported task {self.name!r}; supported: {SUPPORTED}")
         self._impl = TASKS[self.name]()
+        if isinstance(self._impl, ExternalTask) and not os.path.exists(DISCOVERY_PY):
+            raise RuntimeError(
+                f"{self.name} is scored by its benchmark's own evaluator, which needs the discovery interpreter at "
+                f"{DISCOVERY_PY}. Run scripts/setup/setup_discovery.py, or point EVH_DISCOVERY_ROOT at an existing "
+                f"one (config/env.sh sets it; a src/ snapshot cannot find it on its own).")
 
     # ---- the task's public face ---------------------------------------------------------------
     @property
@@ -97,18 +106,23 @@ class DiscoveryTask:
     @property
     def description(self) -> str:
         t = self._impl
-        return (f"{t.objective}\n\n{t.background}\n\n{COMMON_RULES}\n\n"
-                f"The evaluator imports your program and calls `{t.entry}()`. "
-                f"`combined_score` is higher-is-better.")
+        rules = getattr(t, "rules", "") or COMMON_RULES
+        contract = (getattr(t, "contract", "")
+                    or f"The evaluator imports your program and calls `{t.entry}()`.")
+        return f"{t.objective}\n\n{t.background}\n\n{rules}\n\n{contract} `combined_score` is higher-is-better."
 
     # ---- verifier ------------------------------------------------------------------------------
-    def evaluate(self, code: str) -> EvalResult:
-        key = hashlib.sha1(code.encode()).hexdigest()
+    def evaluate(self, code: str, test: bool = False) -> EvalResult:
+        """Score one candidate program. ``test`` scores the held-out split of a task that has one, which only the
+        figure's rescoring pass does: the search never sees it."""
+        key = hashlib.sha1(code.encode()).hexdigest() + ("|test" if test else "")
         with self._lock:
             if key in self._cache:
                 return self._cache[key]
         banned = sorted(set(FORBIDDEN.findall(code)))
-        if banned:
+        if isinstance(self._impl, ExternalTask):
+            res = self._execute_external(code, test)
+        elif banned:
             res = EvalResult(0.0, False, {"valid": False}, None, f"forbidden import/use: {banned}")
         else:
             arrays, err, cpu_s, tail = self._execute(code)
@@ -125,6 +139,36 @@ class DiscoveryTask:
         with self._lock:
             self._cache[key] = res
         return res
+
+    def _execute_external(self, code: str, test: bool) -> EvalResult:
+        """Hand the candidate to the benchmark's own scorer, which runs in the discovery interpreter.
+
+        The runner reports one JSON record. Anything else - a crash, a timeout, no record - is an invalid candidate
+        scoring 0, never an exception: a rollout must not die because one program was bad.
+        """
+        impl = self._impl
+        with tempfile.TemporaryDirectory() as tmp:
+            cand = os.path.join(tmp, "candidate.py")
+            out = os.path.join(tmp, "result.json")
+            Path(cand).write_text(code)
+            env = {**CHILD_ENV, "EVH_DISCOVERY_ROOT": DISCOVERY_ROOT, "MPLCONFIGDIR": tmp, "HOME": tmp}
+            cpu0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+            try:
+                proc = subprocess.run(impl.command(cand, out, test), cwd=tmp, env=env,
+                                      capture_output=True, text=True, timeout=impl.timeout)
+            except subprocess.TimeoutExpired:
+                return EvalResult(0.0, False, {"valid": False}, None,
+                                  f"the evaluator did not finish within {impl.timeout:.0f}s")
+            cpu1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+            dt = (cpu1.ru_utime + cpu1.ru_stime) - (cpu0.ru_utime + cpu0.ru_stime)
+            tail = (proc.stdout[-600:] + proc.stderr[-1200:]).strip()
+            if not os.path.exists(out):
+                return EvalResult(0.0, False, {"valid": False}, None,
+                                  f"the evaluator wrote no result (exit {proc.returncode})", dt, tail)
+            rec = json.loads(Path(out).read_text())
+            return EvalResult(float(rec.get("score") or 0.0), bool(rec.get("valid")),
+                              rec.get("diagnostics") or {}, rec.get("payload"),
+                              rec.get("diagnostics", {}).get("error"), dt, tail[-400:])
 
     def _execute(self, code: str):
         cpu_limit = self.cpu_limit

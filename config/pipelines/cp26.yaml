@@ -2,3 +2,6 @@
 task: cp26
 k: 6
 evals: 20
+proposals: 16
+campaign: paper_fig2
+run_root: /lustre/fs12/portfolios/nvr/projects/nvr_av_end2endav/users/yingzim/VLM-RSI/evh_paper/runs

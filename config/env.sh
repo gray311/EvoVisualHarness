@@ -18,6 +18,10 @@ export EVH_DEPS="${EVH_DEPS:-$EVH_ROOT/.deps}"                              # sc
 export EVH_VISTA_ROOT="${EVH_VISTA_ROOT:-$EVH_DEPS/VISTA}"                  # pinned VISTA (BabyVision loader + baseline)
 export EVH_BABYVISION_ROOT="${EVH_BABYVISION_ROOT:-$EVH_VISTA_ROOT/local/BabyVision}"   # pinned BabyVision checkout
 export EVH_SKYDISCOVER_ROOT="${EVH_SKYDISCOVER_ROOT:-$EVH_DEPS/skydiscover}"   # seed programs of cp26 / heilbronn11
+export EVH_DISCOVERY_ROOT="${EVH_DISCOVERY_ROOT:-$EVH_DEPS/discovery}"   # interpreter, pinned sources and cached data
+                                                                         # of the externally scored discovery tasks;
+                                                                         # job.sh snapshots src/, so this must not be
+                                                                         # derived from a module's own path
 export EVH_TAXONOMY="${EVH_TAXONOMY:-$EVH_ROOT/config/visual_taxonomy.json}"
 export EVH_API_BASE="${EVH_API_BASE:-https://api.openai.com/v1}"
 export EVH_PYTHON="${EVH_PYTHON:-python3}"

@@ -125,7 +125,9 @@ class Session:
     blank_visual: bool = False
     program: str = ""
     best_program: str = ""
-    best: float = 0.0
+    best: float | None = None      # best VALID score so far; None until a valid program exists, so that a task
+                                   # whose scores go negative (znaa: 0 matches the baseline) is not floored at 0
+    floor: float = 0.0             # what the rollout scores while that is so: the seed program's own score
     last: EvalResult | None = None
     best_result: EvalResult | None = None
     evals_used: int = 0
@@ -142,7 +144,12 @@ class Session:
         self.best_program = self.program
         seed = self.task.evaluate(self.program)    # free: the seed's state is part of the task
         self.last = self.best_result = seed
-        self.best = seed.score if seed.valid else 0.0
+        self.best = seed.score if seed.valid else None
+        self.floor = seed.score
+
+    def score(self) -> float:
+        """The rollout's score: the best valid program's, or the seed's own if no valid program was produced."""
+        return float(self.best if self.best is not None else self.floor)
 
     def budget_left(self) -> int:
         return max(0, self.eval_budget - self.evals_used)
@@ -165,7 +172,7 @@ class ToolContext:
         return self._s.best_program
 
     def best_score(self) -> float:
-        return float(self._s.best)
+        return self._s.score()
 
     def task_description(self) -> str:
         return self._s.task.description
@@ -189,7 +196,7 @@ class ToolContext:
     def evaluate(self) -> dict:
         s = self._s
         if s.budget_left() <= 0:
-            return {"error": "evaluation budget exhausted; call finish", "best_score": round(s.best, 6)}
+            return {"error": "evaluation budget exhausted; call finish", "best_score": round(s.score(), 6)}
         s.evals_used += 1
         t0 = time.time()
         res = s.task.evaluate(s.program)
@@ -198,12 +205,12 @@ class ToolContext:
                   f"valid={int(res.valid)} cpu {res.cpu_s:.1f}s wall {time.time() - t0:.1f}s"
                   + (f" err={res.error[:60]}" if res.error else ""), flush=True)
         s.last = res
-        improved = res.valid and res.score > s.best
+        improved = res.valid and (s.best is None or res.score > s.best)
         if improved:
             s.best, s.best_program, s.best_result = res.score, s.program, res
         s.history.append({"eval": s.evals_used, "score": res.score, "valid": res.valid})
         out = res.public()
-        out.update({"best_score": round(s.best, 6), "improved": bool(improved),
+        out.update({"best_score": round(s.score(), 6), "improved": bool(improved),
                     "evaluations_left": s.budget_left()})
         return out
 

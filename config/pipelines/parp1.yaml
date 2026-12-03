@@ -1,0 +1,9 @@
+# PARP1 docking (discovery).  Hyra-results' objective and docking pipeline.  Docking is cached on disk by canonical
+# SMILES and shared across rollouts, so repeated scaffolds cost nothing after the first time.
+task: parp1
+k: 6
+evals: 10
+proposals: 16
+parallel: 4
+campaign: paper_fig2
+run_root: /lustre/fs12/portfolios/nvr/projects/nvr_av_end2endav/users/yingzim/VLM-RSI/evh_paper/runs
